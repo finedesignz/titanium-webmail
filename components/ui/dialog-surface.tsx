@@ -115,5 +115,3 @@ export function ModalWindow({ open = true, title, onClose, children }: { open?: 
   if (surface.mode === "window") return <DialogSurfacePortal surface={surface.surface}>{children}</DialogSurfacePortal>;
   return <>{children}</>;
 }
-
-export const TITANIUM_GUARD_PROBE = 'Stalwart';
