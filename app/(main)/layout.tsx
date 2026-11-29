@@ -11,11 +11,11 @@ import { IosViewportHeal } from "@/components/ios-viewport-heal";
 import { configManager } from "@/lib/admin/config-manager";
 import {
   brandPaletteCss,
-  matchDomainBranding,
-  parseDomainBranding,
-  pickRequestHost,
   type BrandingOverrideKey,
+  type DomainBrandingEntry,
 } from "@/lib/admin/domain-branding";
+import { requestBranding } from "@/lib/titanium/branding";
+import { SourceLink } from "@/lib/titanium/source-link";
 import { withBasePath } from "@/lib/browser-navigation";
 import { loginBackdropAttributes, loginBackdropCss, resolveLoginBackdrop, type LoginBackdrop } from "@/lib/login-backdrop";
 import { locales, defaultLocale } from "@/i18n/routing";
@@ -65,35 +65,23 @@ const hankenGrotesk = Hanken_Grotesk({
   adjustFontFallback: false,
 });
 
-// Resolve a branding value for the requesting host: per-domain override first,
-// then the global admin/env/default value (same precedence as app/manifest.ts).
+// Titanium: the requesting host's brand comes from the control plane's
+// resolver only (lib/titanium/branding.ts). There is no admin or env branding
+// chain and no built-in brand to fall back on; `fallback` is a neutral value.
 async function brandedValue(key: BrandingOverrideKey, fallback: string): Promise<string> {
-  const host = pickRequestHost(await headers());
-  const override = matchDomainBranding(
-    host,
-    parseDomainBranding(configManager.get<unknown>("domainBranding", [])),
-  )[key];
+  const override = (await requestBranding())?.[key];
   if (typeof override === "string" && override.length > 0) return override;
-  return configManager.get<string>(key, fallback);
+  return fallback;
 }
 
 /** The requesting host's colour palette (DOMAIN_BRANDING `palette`) as CSS. */
 async function brandPaletteStyle(): Promise<string> {
-  const host = pickRequestHost(await headers());
-  const entry = matchDomainBranding(
-    host,
-    parseDomainBranding(configManager.get<unknown>("domainBranding", [])),
-  );
-  return brandPaletteCss(entry.palette);
+  return brandPaletteCss((await requestBranding())?.palette);
 }
 
 /** The login page's layout and background for the requesting host. */
 async function loginBackdrop(): Promise<LoginBackdrop> {
-  const host = pickRequestHost(await headers());
-  const entry = matchDomainBranding(
-    host,
-    parseDomainBranding(configManager.get<unknown>("domainBranding", [])),
-  );
+  const entry: Partial<DomainBrandingEntry> = (await requestBranding()) ?? {};
   return resolveLoginBackdrop((key) => {
     const override = entry[key as BrandingOverrideKey];
     if (typeof override === "string" && override.length > 0) return override;
@@ -108,13 +96,8 @@ async function loginBackdrop(): Promise<LoginBackdrop> {
  * outright; when they haven't, <ThemeColorSync /> tracks the active theme.
  */
 async function hasExplicitThemeColor(): Promise<boolean> {
-  const host = pickRequestHost(await headers());
-  const override = matchDomainBranding(
-    host,
-    parseDomainBranding(configManager.get<unknown>("domainBranding", [])),
-  ).pwaThemeColor;
-  if (typeof override === "string" && override.length > 0) return true;
-  return configManager.getAllWithSources().pwaThemeColor?.source !== "default";
+  const override = (await requestBranding())?.pwaThemeColor;
+  return typeof override === "string" && override.length > 0;
 }
 
 /**
@@ -156,7 +139,6 @@ async function brandedAppName(): Promise<string> {
   if (IS_LITE) return process.env.NEXT_PUBLIC_APP_NAME || "Webmail";
   return (
     (await brandedValue("appName", "")) ||
-    process.env.NEXT_PUBLIC_APP_NAME ||
     "Webmail"
   );
 }
@@ -198,7 +180,6 @@ async function liteMetadata(): Promise<Metadata> {
       telephone: false,
     },
     icons: {
-      icon: withBasePath("/branding/Bulwark_Favicon.svg"),
       apple: withBasePath("/apple-touch-icon.png"),
     },
   };
@@ -211,7 +192,7 @@ export async function generateMetadata(): Promise<Metadata> {
   // /api/config, app/manifest.ts, and /api/pwa-icon already do. Resolve the
   // request host and prefer its override; fall back to the global
   // admin/env/default value when the host has no favicon override (#585).
-  const faviconUrl = await brandedValue("faviconUrl", "/branding/Bulwark_Favicon.svg");
+  const faviconUrl = await brandedValue("faviconUrl", "");
   // Localize the <head> description to match the UI language; a hardcoded
   // English description is another signal that makes Chrome offer to
   // "translate this page". Resolve the locale from the request path, since this
@@ -266,12 +247,10 @@ export async function generateMetadata(): Promise<Metadata> {
       telephone: false,
     },
     icons: {
-      icon: withBasePath(faviconUrl),
+      // Titanium: no favicon without a brand logo; there is no built-in one.
+      ...(faviconUrl ? { icon: withBasePath(faviconUrl) } : {}),
       // iOS ignores the manifest icons for "Add to Home Screen" and reads
-      // apple-touch-icon instead. Without this link it fetches the static
-      // /apple-touch-icon.png, the Bulwark default, whatever the branding.
-      // /api/pwa-icon/180 serves the branded icon for this host, or the
-      // default when none is configured.
+      // apple-touch-icon instead. /api/pwa-icon/180 serves this host's brand icon.
       apple: withBasePath("/api/pwa-icon/180"),
     },
   };
@@ -386,6 +365,7 @@ export default async function RootLayout({
         <ErrorReportingRoot />
         <IosViewportHeal />
         {children}
+        <SourceLink />
       </body>
     </html>
   );

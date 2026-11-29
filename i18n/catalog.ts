@@ -1,6 +1,7 @@
 import { mergeMessages } from './merge-messages';
 import { addPlainLanguage } from './plain-language';
 import { firstScreenPaths, pickMessages } from './first-screen';
+import { brandRequestMessages } from '@/lib/titanium/branding';
 
 type Messages = Record<string, unknown>;
 
@@ -11,11 +12,16 @@ type Messages = Record<string, unknown>;
  * page (it was half a megabyte of script on every first load). Throws for a
  * locale without a catalog.
  */
-export async function loadCatalog(locale: string): Promise<Messages> {
+async function loadUnbrandedCatalog(locale: string): Promise<Messages> {
   const own = await addPlainLanguage(locale, (await import(`@/locales/${locale}/common.json`)).default as Messages);
   if (locale === 'en') return own;
   const english = await addPlainLanguage('en', (await import('@/locales/en/common.json')).default as Messages);
   return mergeMessages(english, own);
+}
+
+/** The catalog as `loadUnbrandedCatalog` builds it, with the request's brand in place of the vendor words (Titanium). */
+export async function loadCatalog(locale: string): Promise<Messages> {
+  return brandRequestMessages(await loadUnbrandedCatalog(locale), locale);
 }
 
 /**

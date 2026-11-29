@@ -10,7 +10,7 @@ import { usePolicyStore } from '@/stores/policy-store';
 import { useUpdateStore } from '@/stores/update-store';
 import { ExternalLink } from '@/components/icons';
 import { cn } from '@/lib/utils';
-import { getPathPrefix, withBasePath } from '@/lib/browser-navigation';
+import { withBasePath } from '@/lib/browser-navigation';
 import { clearCachedData } from '@/lib/clear-cached-data';
 import { SpamSiegeGame } from './spam-siege-game';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -21,10 +21,11 @@ import { productName } from '@/lib/product-name';
 import { isDesktopApp } from '@/lib/desktop/bridge';
 import { IS_LITE } from '@/lib/lite';
 import { DesktopUpdateSettings } from './desktop-update-settings';
+import { DEFAULT_SOURCE_CODE_URL } from '@/lib/titanium/source-link';
 
 const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "0.0.0";
 const GIT_COMMIT = process.env.NEXT_PUBLIC_GIT_COMMIT || "unknown";
-const UPSTREAM_SOURCE_URL = "https://github.com/bulwarkmail/webmail";
+const FALLBACK_SOURCE_URL = DEFAULT_SOURCE_CODE_URL;
 
 function VersionUpdateTag() {
   const status = useUpdateStore((s) => s.status);
@@ -66,11 +67,12 @@ function VersionUpdateTag() {
 export function AboutFooter() {
   const t = useTranslations('settings.advanced');
   const { sourceCodeUrl, appName, appLogoLightUrl, appLogoDarkUrl } = useConfig();
-  // A branded deployment (APP_NAME / APP_LOGO_*) shows its own name and logo
-  // here; without them the card keeps the Bulwark mark and title. (#1160)
+  // Titanium: the card shows the resolved brand's name and logo; with no logo
+  // it shows none (there is no built-in mark).
   const branded = appName && appName !== 'Webmail';
-  const logoLight = withBasePath(appLogoLightUrl || appLogoDarkUrl) || `${getPathPrefix()}/branding/Bulwark_Logo_Color.svg`;
-  const logoDark = withBasePath(appLogoDarkUrl || appLogoLightUrl) || `${getPathPrefix()}/branding/Bulwark_Logo_White.svg`;
+  const hasLogo = !!(appLogoLightUrl || appLogoDarkUrl);
+  const logoLight = withBasePath(appLogoLightUrl || appLogoDarkUrl);
+  const logoDark = withBasePath(appLogoDarkUrl || appLogoLightUrl);
   const [showGame, setShowGame] = useState(false);
   const logoClickCount = useRef(0);
   const logoClickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -97,16 +99,20 @@ export function AboutFooter() {
           onClick={handleLogoClick}
           className="flex items-center gap-3 flex-1 min-w-0 text-start rounded-md focus-visible:outline-hidden group/about cursor-pointer"
         >
-          <img
-            src={logoLight}
-            alt={branded ? appName : 'Bulwark'}
-            className="w-7 h-7 shrink-0 object-contain dark:hidden group-active/about:scale-95 transition-transform"
-          />
-          <img
-            src={logoDark}
-            alt={branded ? appName : 'Bulwark'}
-            className="w-7 h-7 shrink-0 object-contain hidden dark:block group-active/about:scale-95 transition-transform"
-          />
+          {hasLogo && (
+            <>
+              <img
+                src={logoLight}
+                alt={appName}
+                className="w-7 h-7 shrink-0 object-contain dark:hidden group-active/about:scale-95 transition-transform"
+              />
+              <img
+                src={logoDark}
+                alt={appName}
+                className="w-7 h-7 shrink-0 object-contain hidden dark:block group-active/about:scale-95 transition-transform"
+              />
+            </>
+          )}
           <div className="min-w-0">
             <p className="text-xs font-medium text-foreground truncate">{branded ? appName : t('about.title')}</p>
             <p className="text-[0.6875rem] text-muted-foreground truncate">
@@ -116,12 +122,12 @@ export function AboutFooter() {
           </div>
         </button>
         <a
-          href={sourceCodeUrl || UPSTREAM_SOURCE_URL}
+          href={sourceCodeUrl || FALLBACK_SOURCE_URL}
           target="_blank"
           rel="noopener noreferrer"
           className="shrink-0 inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground hover:text-foreground transition-colors"
         >
-          {sourceCodeUrl ? t('about.source_code') : 'GitHub'} <ExternalLink className="w-3 h-3" />
+          {t('about.source_code')} <ExternalLink className="w-3 h-3" />
         </a>
       </div>
     </div>

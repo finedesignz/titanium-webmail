@@ -1,13 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import sharp from 'sharp';
-import { configManager } from '@/lib/admin/config-manager';
 import { fetchBrandingAsset } from '@/lib/admin/branding-asset';
 import { renderCache } from '@/lib/admin/render-cache';
-import {
-  matchDomainBranding,
-  parseDomainBranding,
-  pickRequestHost,
-} from '@/lib/admin/domain-branding';
+import { brandAssetUrl, requestBranding } from '@/lib/titanium/branding';
+import { neutralNotFound } from '@/lib/titanium/not-found';
 
 // 180 is the apple-touch-icon size: iOS takes the home screen icon from
 // <link rel="apple-touch-icon">, not from the manifest.
@@ -37,23 +33,14 @@ export async function GET(
     return new NextResponse('Invalid size. Allowed: 180, 192, 512', { status: 400 });
   }
 
-  await configManager.ensureLoaded();
-  const host = pickRequestHost(req);
-  const domainOverrides = matchDomainBranding(
-    host,
-    parseDomainBranding(configManager.get<unknown>('domainBranding', [])),
-  );
-  const sources = configManager.getAllWithSources();
-  const iconUrl =
-    domainOverrides.pwaIconUrl ||
-    domainOverrides.faviconUrl ||
-    (sources.pwaIconUrl?.source !== 'default' ? (sources.pwaIconUrl?.value as string) : '') ||
-    (sources.faviconUrl?.source !== 'default' ? (sources.faviconUrl?.value as string) : '') ||
-    // Fall back to the built-in default so this endpoint ALWAYS returns an app
-    // icon (custom if configured, else the bundled default). This lets callers
-    // that can't run the custom-vs-default check themselves - notably the
-    // service worker's notifications - use a single stable URL.
-    (size === APPLE_TOUCH_SIZE ? '/apple-touch-icon.png' : `/icon-${size}x${size}.png`);
+  // Titanium: the icon is the brand's logo from the control plane's resolver.
+  // A host that is not a webmail host, or a brand without a logo, has no icon:
+  // the upstream artwork is never served.
+  const entry = await requestBranding(req.headers);
+  if (!entry) return neutralNotFound();
+  const iconPath = entry.pwaIconUrl || entry.faviconUrl || '';
+  if (!iconPath) return neutralNotFound();
+  const iconUrl = brandAssetUrl(req.headers, iconPath);
 
   // iOS draws transparent pixels of a home screen icon as black, so the
   // apple-touch-icon is flattened onto the PWA background colour. The admin
@@ -61,9 +48,7 @@ export async function GET(
   // only a valid hex colour is used; anything else falls back to white.
   const background =
     size === APPLE_TOUCH_SIZE
-      ? hexColor(domainOverrides.pwaBackgroundColor) ??
-        hexColor(configManager.get<string>('pwaBackgroundColor', '')) ??
-        '#ffffff'
+      ? hexColor(entry.pwaBackgroundColor) ?? '#ffffff'
       : '';
 
   const pngHeaders = {

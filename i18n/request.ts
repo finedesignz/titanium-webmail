@@ -5,6 +5,7 @@ import { localeFromAcceptLanguage } from './locale-matcher';
 import { routing, type Locale } from './routing';
 import { IS_LITE } from '@/lib/lite';
 import { addPlainLanguage } from './plain-language';
+import { brandRequestMessages } from '@/lib/titanium/branding';
 
 export default getRequestConfig(async ({ requestLocale }) => {
   let locale = await requestLocale;
@@ -129,6 +130,8 @@ export default getRequestConfig(async ({ requestLocale }) => {
   }
 
   messages = await addPlainLanguage(locale, messages as Record<string, unknown>);
+  // Titanium: vendor words replaced with the request's brand (lib/titanium/i18n-brand.ts).
+  messages = await brandRequestMessages(messages as Record<string, unknown>, locale);
 
   return {
     locale,

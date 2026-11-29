@@ -32,6 +32,9 @@ export const DENIED_PATH_PREFIXES = [
   '/api/auth/impersonate',
   '/api/auth/verify',
   '/api/auth/totp-token-exchange',
+  // Settings > Security (app passwords and other account-security controls that
+  // need mail-server scopes the identity provider never grants).
+  '/settings/security',
 ] as const;
 
 const LOCALE_SEGMENT_RE = /^\/[a-z]{2,3}(?:-[a-z0-9]+)?(?=\/)/;

@@ -15,6 +15,7 @@ import { loadEnglishMessages, withEnglishFallback } from '@/i18n/english-catalog
 import { LITE_ENGLISH, LiteRouteSkeleton } from './lite-intl-assets';
 import { fillIn } from '@/i18n/first-screen';
 import { afterSignInPage } from '@/lib/sign-in-hold';
+import { brandClientMessages } from '@/lib/titanium/i18n-brand';
 
 type Messages = Record<string, unknown>;
 
@@ -24,7 +25,7 @@ type Messages = Record<string, unknown>;
 // strings it hasn't translated. Exported so a test can pin this map to
 // SUPPORTED_LOCALES - a locale wired into routing but missing here renders as
 // English no matter what the picker says (#756).
-export const LOCALE_LOADERS: Record<string, () => Promise<Messages>> = {
+const RAW_LOCALE_LOADERS: Record<string, () => Promise<Messages>> = {
   ar: () => import('@/locales/ar/common.json').then((m) => withEnglishFallback(m.default)),
   ca: () => import('@/locales/ca/common.json').then((m) => withEnglishFallback(m.default)),
   cs: () => import('@/locales/cs/common.json').then((m) => withEnglishFallback(m.default)),
@@ -59,6 +60,12 @@ export const LOCALE_LOADERS: Record<string, () => Promise<Messages>> = {
   zh: () => import('@/locales/zh/common.json').then((m) => withEnglishFallback(m.default)),
   'zh-TW': () => import('@/locales/zh-TW/common.json').then((m) => withEnglishFallback(m.default)),
 };
+
+// Titanium: a catalog the browser loads itself is branded like the server's
+// (lib/titanium/i18n-brand.ts), with the product name the page carries.
+export const LOCALE_LOADERS: Record<string, () => Promise<Messages>> = Object.fromEntries(
+  Object.entries(RAW_LOCALE_LOADERS).map(([code, load]) => [code, () => load().then((messages) => brandClientMessages(messages, code))]),
+);
 
 interface IntlProviderProps {
   locale: string;
@@ -120,7 +127,7 @@ export function IntlProvider({ locale: initialLocale, messages: initialMessages,
     const fetchRest = () => {
       // The boot guard holds the rest back to see what the first screen asks for.
       if ((window as unknown as { __holdCatalogRest?: boolean }).__holdCatalogRest) return;
-      const load = LOCALE_LOADERS[initialLocale] ?? loadEnglishMessages;
+      const load = LOCALE_LOADERS[initialLocale] ?? (() => loadEnglishMessages().then((messages) => brandClientMessages(messages, 'en')));
       load().then((full) => {
         if (cancelled) return;
         fillIn(seed, full);
@@ -193,7 +200,7 @@ export function IntlProvider({ locale: initialLocale, messages: initialMessages,
     // the old `?? {}` fallback behavior.
     // A chunk that fails to load falls back the same way, so a Lite page with
     // no seeded catalog never stays blank.
-    const english = () => (LITE_ENGLISH ? Promise.resolve(LITE_ENGLISH) : loadEnglishMessages().catch(() => ({} as Messages)));
+    const english = () => (LITE_ENGLISH ? Promise.resolve(LITE_ENGLISH) : loadEnglishMessages().then((messages) => brandClientMessages(messages, 'en')).catch(() => ({} as Messages)));
     (load ? load().catch(english) : english()).then((messages) => {
       if (stale) return;
       loadedRef.current[target] = messages;

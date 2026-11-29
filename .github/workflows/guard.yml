@@ -31,6 +31,11 @@ jobs:
       - name: Workflow allow-list and action pins
         run: node scripts/titanium/check-workflows.mjs
 
+      # Vendor words in rendered sources, and the upstream Security entry in the
+      # settings navigation (MP-05-11). No dependencies: runs before lint.
+      - name: Vendor guard
+        run: node scripts/titanium/vendor-guard.mjs
+
       - name: Lint
         run: npm run lint
 
