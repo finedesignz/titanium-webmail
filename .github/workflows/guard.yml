@@ -41,3 +41,8 @@ jobs:
       # upstream ships. The full vitest suite is added by a later fork plan.
       - name: Translations test
         run: npm run test:translations
+
+      # The Titanium patches (host resolver, SSO, proxy gate). Only these test
+      # files run here; the full upstream suite is not part of the guard.
+      - name: Titanium tests
+        run: npm run test:titanium

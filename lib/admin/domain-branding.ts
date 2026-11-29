@@ -7,6 +7,7 @@
  */
 
 import type { NextRequest } from 'next/server';
+import { requestHost } from '@/lib/titanium/host';
 
 /** Config keys that can be overridden per domain. */
 export const BRANDING_OVERRIDE_KEYS = [
@@ -196,9 +197,10 @@ export function parseDomainBranding(raw: unknown): DomainBrandingEntry[] {
 type HeadersLike = Headers | { get(name: string): string | null };
 
 /**
- * Pick the request's host, preferring X-Forwarded-Host (first entry if
- * comma-separated) over Host. Strips the port. Returns null when no usable
- * host header is set.
+ * Pick the request's host. Titanium: the Host header only; X-Forwarded-Host is
+ * honoured only from a trusted edge address (lib/titanium/host.ts), so a client
+ * cannot choose another host's brand. Strips the port. Returns null when no
+ * usable host header is set.
  */
 export function pickRequestHost(headersOrReq: NextRequest | HeadersLike): string | null {
   // A Headers / ReadonlyHeaders exposes `.get` directly; a NextRequest carries
@@ -210,11 +212,7 @@ export function pickRequestHost(headersOrReq: NextRequest | HeadersLike): string
     typeof candidate.get === 'function'
       ? (headersOrReq as HeadersLike)
       : (headersOrReq as NextRequest).headers;
-  const raw = headers.get('x-forwarded-host') || headers.get('host');
-  if (!raw) return null;
-  const first = raw.split(',')[0]?.trim();
-  if (!first) return null;
-  return normalizeHost(first.split(':')[0]);
+  return requestHost(headers);
 }
 
 /**

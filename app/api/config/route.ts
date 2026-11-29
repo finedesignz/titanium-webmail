@@ -1,16 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { configManager } from '@/lib/admin/config-manager';
-import { parseJmapServers, redactJmapServers } from '@/lib/admin/jmap-servers';
 import { hasSessionSecret } from '@/lib/auth/session-secret';
-import { getOauthResource, getOauthScopes } from '@/lib/oauth/tokens';
-import { httpOrMailtoOrEmpty, httpUrlOrEmpty, httpUrlOrPathOrEmpty } from '@/lib/config-validation';
-import {
-  matchDomainBranding,
-  parseDomainBranding,
-  pickRequestHost,
-  type BrandingOverrideKey,
-} from '@/lib/admin/domain-branding';
+import { getOauthResource } from '@/lib/oauth/tokens';
+import { httpOrMailtoOrEmpty, httpUrlOrEmpty } from '@/lib/config-validation';
+import { pickRequestHost, type BrandingOverrideKey } from '@/lib/admin/domain-branding';
+import { neutralNotFound } from '@/lib/titanium/not-found';
+import { resolveWebmailBranding } from '@/lib/titanium/resolver';
+import { TITANIUM_SCOPES, oidcEnv } from '@/lib/titanium/oidc';
 import { isNoThirdPartyTrafficOn } from '@/lib/admin/third-party-mode';
 import { parsePluginFrameLabel } from '@/lib/plugin-sandbox/frame-origin';
 import { browserErrorSettings } from '@/lib/error-reporting/settings';
@@ -23,44 +20,41 @@ import { parseTrustedAuthservIds } from '@/lib/trusted-authserv';
  * via environment variables or admin dashboard overrides, enabling
  * post-build configuration for Docker deployments.
  *
- * Priority order:
- * 1. Per-domain branding override (admin-configured, matched on request host)
- * 2. Admin dashboard overrides (data/admin/config.json)
- * 3. Runtime env vars (APP_NAME, JMAP_SERVER_URL)
- * 4. Build-time env vars (NEXT_PUBLIC_APP_NAME, NEXT_PUBLIC_JMAP_SERVER_URL)
- * 5. Default values
+ * Titanium: the answer is per request host. The brand comes from the control
+ * plane resolver only (lib/titanium/resolver.ts); a host that does not resolve
+ * to a webmail host gets a neutral 404, never a default brand. The JMAP server
+ * URL is the request origin, the issuer and client id come from
+ * OAUTH_ISSUER_URL and OAUTH_CLIENT_ID, and sign-in is SSO only (no password
+ * form, no forgot-password or password-change entry).
  */
 export async function GET(request: NextRequest) {
   logger.debug('Config requested');
   await configManager.ensureLoaded();
 
   const host = pickRequestHost(request);
-  const domainOverrides = matchDomainBranding(
-    host,
-    parseDomainBranding(configManager.get<unknown>('domainBranding', [])),
-  );
+  const brand = await resolveWebmailBranding(host);
+  if (!host || !brand) return neutralNotFound();
 
-  // Per-domain override wins over the global value, but only when the
-  // entry explicitly sets that key. Otherwise we fall through to the
-  // global admin/env/default chain.
-  const branded = <T,>(key: BrandingOverrideKey, fallback: T): T => {
-    const override = domainOverrides[key];
-    if (typeof override === 'string' && override.length > 0) return override as T;
-    return configManager.get<T>(key, fallback);
+  // Titanium: branding fields come from the resolver result only. The global
+  // admin/env chain is never consulted, so no host shows another host's brand
+  // or the upstream default.
+  const branded = (key: BrandingOverrideKey): string => {
+    const value = brand[key];
+    return typeof value === 'string' ? value : '';
   };
 
-  const appName =
-    branded<string>('appName', '') || process.env.NEXT_PUBLIC_APP_NAME || 'Webmail';
-  const jmapServerUrl = configManager.get<string>('jmapServerUrl') || process.env.NEXT_PUBLIC_JMAP_SERVER_URL || '';
-  const oauthEnabled = configManager.get<boolean>('oauthEnabled', false);
-  const oauthOnly = oauthEnabled && configManager.get<boolean>('oauthOnly', false);
-  const oauthPasswordFallbackEnabled =
-    oauthOnly && configManager.get<boolean>('oauthPasswordFallbackEnabled', false);
+  const appName = branded('appName');
+  // The browser reaches JMAP on the host it loaded the page from; the edge
+  // routes it to the mail server, whose own address never leaves the server.
+  const jmapServerUrl = `https://${host}`;
+  const oidc = oidcEnv();
+  const oauthEnabled = true;
+  const oauthOnly = true;
+  const oauthPasswordFallbackEnabled = false;
   const stalwartFeaturesEnabled = configManager.get<boolean>('stalwartFeaturesEnabled', true);
   const stalwartJmapPassthroughEnabled =
     stalwartFeaturesEnabled && configManager.get<boolean>('stalwartJmapPassthroughEnabled', true);
   const allowedFrameAncestors = configManager.get<string>('allowedFrameAncestors', '');
-  const autoPickByDomain = configManager.get<boolean>('jmapServerAutoPickByDomain', false);
 
   return NextResponse.json(
     {
@@ -69,56 +63,58 @@ export async function GET(request: NextRequest) {
       oauthEnabled,
       oauthOnly,
       oauthPasswordFallbackEnabled,
-      oauthClientId: configManager.get<string>('oauthClientId', ''),
-      oauthIssuerUrl: configManager.get<string>('oauthIssuerUrl', ''),
-      oauthScopes: getOauthScopes(),
+      oauthClientId: oidc?.clientId ?? '',
+      oauthIssuerUrl: oidc?.issuer ?? '',
+      oauthScopes: TITANIUM_SCOPES,
       oauthResource: getOauthResource(),
       rememberMeEnabled: hasSessionSecret(),
       settingsSyncEnabled: configManager.get<boolean>('settingsSyncEnabled', false) && hasSessionSecret(),
       stalwartFeaturesEnabled,
       stalwartJmapPassthroughEnabled,
-      devMode: configManager.get<boolean>('devMode', false),
-      faviconUrl: branded<string>('faviconUrl', '/branding/Bulwark_Favicon.svg'),
-      appLogoLightUrl: branded<string>('appLogoLightUrl', ''),
-      appLogoDarkUrl: branded<string>('appLogoDarkUrl', ''),
-      loginLogoLightUrl: branded<string>('loginLogoLightUrl', '/branding/Bulwark_Logo_Color.svg'),
-      loginLogoDarkUrl: branded<string>('loginLogoDarkUrl', '/branding/Bulwark_Logo_White.svg'),
-      loginCompanyName: branded<string>('loginCompanyName', ''),
-      loginImprintUrl: branded<string>('loginImprintUrl', ''),
-      loginPrivacyPolicyUrl: branded<string>('loginPrivacyPolicyUrl', ''),
-      loginWebsiteUrl: branded<string>('loginWebsiteUrl', ''),
-      loginUsernamePlaceholder: branded<string>('loginUsernamePlaceholder', ''),
-      loginForgotPasswordUrl: httpUrlOrEmpty(branded<string>('loginForgotPasswordUrl', '')),
+      devMode: false,
+      faviconUrl: branded('faviconUrl'),
+      appLogoLightUrl: branded('appLogoLightUrl'),
+      appLogoDarkUrl: branded('appLogoDarkUrl'),
+      loginLogoLightUrl: branded('loginLogoLightUrl'),
+      loginLogoDarkUrl: branded('loginLogoDarkUrl'),
+      loginCompanyName: branded('loginCompanyName'),
+      // The host's two accent colours (primary of light and dark mode), or null.
+      brandPalette: brand.palette ?? null,
+      loginImprintUrl: branded('loginImprintUrl'),
+      loginPrivacyPolicyUrl: branded('loginPrivacyPolicyUrl'),
+      loginWebsiteUrl: branded('loginWebsiteUrl'),
+      loginUsernamePlaceholder: branded('loginUsernamePlaceholder'),
+      // No mailbox password exists, so no forgot-password entry either.
+      loginForgotPasswordUrl: '',
       loginLogoMaxHeight: configManager.get<string>('loginLogoMaxHeight', ''),
       loginLogoMaxWidth: configManager.get<string>('loginLogoMaxWidth', ''),
       loginShowHeading: configManager.get<boolean>('loginShowHeading', true),
       loginShowSubtitle: configManager.get<boolean>('loginShowSubtitle', true),
-      loginShowTotp: configManager.get<boolean>('loginShowTotp', true),
-      loginShowTokenLogin: configManager.get<boolean>('loginShowTokenLogin', false),
+      loginShowTotp: false,
+      loginShowTokenLogin: false,
       desktopBrowserSignIn: configManager.get<boolean>('desktopBrowserSignIn', true),
       loginShowRememberMe: configManager.get<boolean>('loginShowRememberMe', false),
       // Session cookies hold the unticked sign-in, sealed like a remembered one.
       browserSessionSignIn: configManager.get<boolean>('browserSessionSignIn', false) && hasSessionSecret(),
       loginShowVersion: configManager.get<boolean>('loginShowVersion', true),
-      demoMode: configManager.get<boolean>('demoMode', false),
-      allowCustomJmapEndpoint: configManager.get<boolean>('allowCustomJmapEndpoint', false),
-      // The domain lists name every organisation served here; the login page
-      // only needs them to pick the server by the typed address.
-      jmapServers: redactJmapServers(parseJmapServers(configManager.get<unknown>('jmapServers', [])))
-        .map((server) => (autoPickByDomain ? server : { ...server, domains: [] })),
-      jmapServerAutoPickByDomain: autoPickByDomain,
+      demoMode: false,
+      allowCustomJmapEndpoint: false,
+      // One server per host: the request origin above.
+      jmapServers: [],
+      jmapServerAutoPickByDomain: false,
       autoSsoEnabled: configManager.get<boolean>('autoSsoEnabled', false),
       embeddedMode: !!allowedFrameAncestors && allowedFrameAncestors !== "'none'",
       parentOrigin: configManager.get<string>('parentOrigin', ''),
       sourceCodeUrl: httpUrlOrEmpty(configManager.get<string>('sourceCodeUrl', '')),
       // Accessibility and help links, per domain like the legal links.
-      accessibilityStatementUrl: httpUrlOrEmpty(branded<string>('accessibilityStatementUrl', '')),
-      accessibilityFeedbackUrl: httpOrMailtoOrEmpty(branded<string>('accessibilityFeedbackUrl', '')),
-      helpUrl: httpUrlOrEmpty(branded<string>('helpUrl', '')),
-      easyReadUrl: httpUrlOrEmpty(branded<string>('easyReadUrl', '')),
-      signLanguageUrl: httpUrlOrEmpty(branded<string>('signLanguageUrl', '')),
-      accountManagementUrl: httpUrlOrPathOrEmpty(configManager.get<string>('accountManagementUrl', '')),
-      accountManagementLabel: configManager.get<string>('accountManagementLabel', ''),
+      accessibilityStatementUrl: httpUrlOrEmpty(branded('accessibilityStatementUrl')),
+      accessibilityFeedbackUrl: httpOrMailtoOrEmpty(branded('accessibilityFeedbackUrl')),
+      helpUrl: httpUrlOrEmpty(branded('helpUrl')),
+      easyReadUrl: httpUrlOrEmpty(branded('easyReadUrl')),
+      signLanguageUrl: httpUrlOrEmpty(branded('signLanguageUrl')),
+      // No password to manage: no account-management entry.
+      accountManagementUrl: '',
+      accountManagementLabel: '',
       // Whose Authentication-Results the sender check acts on (lib/trusted-authserv.ts).
       trustedAuthservIds: parseTrustedAuthservIds(configManager.get<string>('trustedAuthservIds', '')),
       // Where the browser loads privileged plugin frames from (lib/plugin-sandbox/frame-origin.ts).
@@ -133,7 +129,7 @@ export async function GET(request: NextRequest) {
       // Runtime settings can change without new asset URLs. Prevent stale
       // browser/proxy responses, retaining Vary for host-specific branding.
       headers: {
-        Vary: 'Host, X-Forwarded-Host',
+        Vary: 'Host',
         'Cache-Control': 'no-store, no-cache, must-revalidate',
         'CDN-Cache-Control': 'no-store',
       },

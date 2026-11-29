@@ -11,7 +11,9 @@ here so a rebase onto a newer upstream release is mechanical.
 |-------|---------|------|
 | base | Upstream CI workflows removed; guard workflow, workflow allow-list script, NOTICE and README fork sections, this file added. No upstream source file edited. | MP-05-04 |
 
-Later fork plans append one row each (MP-05-07, 11, 15, 18).
+| host | Host-driven config: every request host is resolved through the control plane; /api/config returns the request origin as JMAP URL, the OIDC issuer from env and the resolver's brand; SSO only. New code in lib/titanium/. | MP-05-07 |
+
+Later fork plans append one row each (MP-05-11, 15, 18).
 
 ## Patched upstream files
 
@@ -20,6 +22,10 @@ Later fork plans append one row each (MP-05-07, 11, 15, 18).
 | .github/workflows/*.yml (10 upstream files) | base | Deleted: they publish images, deploy or need secrets. Replaced by .github/workflows/guard.yml. |
 | NOTICE | base | Titanium section prepended; upstream text unchanged below it. |
 | README.md | base | "Titanium Webmail fork" section inserted before "Contents". |
+| app/api/config/route.ts | host | Per-host answer: brand from lib/titanium/resolver.ts only (no admin/env branding chain), JMAP URL = https://<request host>, OAUTH_ISSUER_URL and OAUTH_CLIENT_ID from env, SSO only (oauthOnly, no fallback, no forgot-password or account-management entry), neutral 404 for a host that is not a resolvable webmail host. |
+| lib/admin/domain-branding.ts | host | pickRequestHost reads the Host header only (lib/titanium/host.ts requestHost); X-Forwarded-Host only from TITANIUM_EDGE_ADDRS peers. The rest of the file is unchanged. |
+| package.json | host | Script test:titanium (vitest on lib/titanium/__tests__). |
+| .github/workflows/guard.yml | host | Step "Titanium tests" runs npm run test:titanium. |
 
 Known consequence: lib/__tests__/standalone-guard.test.ts reads .github/workflows/standalone-release.yml
 (line 256) and fails once the full vitest suite runs. The guard job runs only `npm run test:translations`.
@@ -27,7 +33,22 @@ The plan that adds the full suite must patch or drop that assertion and record i
 
 ## Env
 
-Fork environment variables are added here by the plans that introduce them (none yet).
+Fork environment variables, names only (values are set in the deployment, never committed).
+
+| Name | Used by | Meaning |
+|------|---------|---------|
+| TITANIUM_CONTROL_PLANE_URL | lib/titanium/resolver.ts, gate | Base URL of the control plane: resolver calls and the login-host redirect target. |
+| WEBMAIL_BRAND_TOKEN | lib/titanium/resolver.ts | Bearer token for GET <control plane>/api/brand/resolve. |
+| OAUTH_ISSUER_URL | lib/titanium/oidc.ts, /api/config | Issuer of the one OpenID provider (our control plane). |
+| OAUTH_CLIENT_ID | lib/titanium/oidc.ts, /api/config | The public client id registered at that issuer. |
+| TITANIUM_EDGE_ADDRS | lib/titanium/host.ts | Comma separated peer addresses whose X-Forwarded-Host is trusted. Unset: Host header only. |
+| JMAP_SERVER_URL, SESSION_SECRET | upstream | Still required by the upstream token exchange and sealed cookies. |
+
+Resolver contract (MP-05-06): GET <TITANIUM_CONTROL_PLANE_URL>/api/brand/resolve?host=<normalized host>
+with Authorization Bearer; 200 {brand: {productName, supportEmail, legalFooter, accentDark, accentLight,
+logoUrl}, host: {host, kind}}; 404 for every host that is not an enabled verified brand host. Timeout 3 s,
+60 s in-memory cache per host. Any other outcome (error, timeout, malformed body, answer for another host)
+fails closed: neutral 404, never a default brand.
 
 ## Pins
 
