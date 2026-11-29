@@ -12,6 +12,7 @@ here so a rebase onto a newer upstream release is mechanical.
 | base | Upstream CI workflows removed; guard workflow, workflow allow-list script, NOTICE and README fork sections, this file added. No upstream source file edited. | MP-05-04 |
 
 | host | Host-driven config: every request host is resolved through the control plane; /api/config returns the request origin as JMAP URL, the OIDC issuer from env and the resolver's brand; SSO only. New code in lib/titanium/. | MP-05-07 |
+| sso | Per-host SSO against our issuer: redirect_uri built from the validated host, no authorize override, discovery cached 5 min, nonce, host binding and id_token validation (RS256 via node:crypto, no new dependency). | MP-05-07 |
 
 Later fork plans append one row each (MP-05-11, 15, 18).
 
@@ -24,6 +25,9 @@ Later fork plans append one row each (MP-05-11, 15, 18).
 | README.md | base | "Titanium Webmail fork" section inserted before "Contents". |
 | app/api/config/route.ts | host | Per-host answer: brand from lib/titanium/resolver.ts only (no admin/env branding chain), JMAP URL = https://<request host>, OAUTH_ISSUER_URL and OAUTH_CLIENT_ID from env, SSO only (oauthOnly, no fallback, no forgot-password or account-management entry), neutral 404 for a host that is not a resolvable webmail host. |
 | lib/admin/domain-branding.ts | host | pickRequestHost reads the Host header only (lib/titanium/host.ts requestHost); X-Forwarded-Host only from TITANIUM_EDGE_ADDRS peers. The rest of the file is unchanged. |
+| app/api/auth/sso/start/route.ts | sso | Host must resolve to a webmail host (else neutral 404); redirect_uri = https://<host>/auth/callback (the request's redirect_uri is ignored); authorize URL from the discovery document only (OAUTH_AUTHORIZE_URL and oauthAuthorizeUrl no longer read); scope = lib/titanium/oidc.ts TITANIUM_SCOPES; nonce added; pending cookie also stores nonce, host and always requires iss. |
+| app/api/auth/sso/complete/route.ts | sso | Callback host must equal the host stored at start (checked before any token request); id_token verified (lib/titanium/oidc.ts verifyIdToken) before any cookie or token is stored. |
+| Dockerfile | sso | ARG NEXT_PUBLIC_LOCALE_PREFIX default is never (was empty, which also meant never), so the callback path is exactly /auth/callback. |
 | package.json | host | Script test:titanium (vitest on lib/titanium/__tests__). |
 | .github/workflows/guard.yml | host | Step "Titanium tests" runs npm run test:titanium. |
 

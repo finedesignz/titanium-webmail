@@ -15,7 +15,8 @@ ARG NEXT_PUBLIC_BASE_PATH=
 ENV NEXT_PUBLIC_BASE_PATH=$NEXT_PUBLIC_BASE_PATH
 # Optional: avoid next-intl rewrite loops when served under a subpath.
 # Baked in at build time.
-ARG NEXT_PUBLIC_LOCALE_PREFIX=
+# Titanium: pinned to "never" so the SSO callback path is exactly /auth/callback.
+ARG NEXT_PUBLIC_LOCALE_PREFIX=never
 ENV NEXT_PUBLIC_LOCALE_PREFIX=$NEXT_PUBLIC_LOCALE_PREFIX
 # Optional: fallback UI locale (e.g. tr, de, fr) used when the visitor's
 # Accept-Language header does not match any supported locale. Baked in at

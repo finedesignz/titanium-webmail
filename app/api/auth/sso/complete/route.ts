@@ -22,6 +22,8 @@ import { writeSignInStamp } from '@/lib/auth/session-age';
 import { callbackIssuerAccepted } from '@/lib/oauth/discovery';
 import { loggableError } from '@/lib/oauth/answer-summary';
 import { serverSideJmapUrl } from '@/lib/stalwart/internal-url';
+import { requestHost } from '@/lib/titanium/host';
+import { verifyIdToken } from '@/lib/titanium/oidc';
 
 const SSO_PENDING_COOKIE = 'sso_pending';
 const SSO_PENDING_MAX_AGE_MS = 5 * 60 * 1000; // 5 minutes
@@ -118,6 +120,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'SSO session expired. Please try again.' }, { status: 400 });
     }
 
+    // Titanium: the callback must arrive on the host the sign-in started on, so a
+    // code minted for one host cannot be redeemed through another. Checked
+    // before any token request is made.
+    const callbackHost = requestHost(request.headers);
+    if (!callbackHost || typeof pending.host !== 'string' || pending.host !== callbackHost) {
+      logger.warn('SSO complete: the callback host is not the host the sign-in started on');
+      cookieStore.delete(SSO_PENDING_COOKIE);
+      return NextResponse.json({ error: 'Host mismatch' }, { status: 400 });
+    }
+
     // A step-up for device pairing completes at /api/auth/reauth/sso/complete
     // only; here it would sign this browser in as whoever answered the prompt.
     if (pending.purpose === 'reauth') {
@@ -157,6 +169,10 @@ export async function POST(request: NextRequest) {
 
     // Exchange code for tokens
     const tokens = await exchangeCodeForTokens(code, codeVerifier, redirectUri, pendingServerId);
+    // Titanium: no sign-in is accepted, and no cookie or token is stored, until
+    // the id_token checks out (signature, iss, aud, exp and the nonce stored at
+    // start). A failure throws into the catch below.
+    await verifyIdToken(tokens.id_token, pending.nonce);
     const signedInAt = Date.now();
 
     // For the mobile handoff flow the tokens are handed back to the app
