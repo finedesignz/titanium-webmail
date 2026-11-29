@@ -1,0 +1,43 @@
+name: guard
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Read-only token: this job runs checked-out code and must not be able to write.
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # Same version the upstream CI and standalone release build use; the
+          # repo has no .nvmrc or "engines" field to read it from.
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Workflow allow-list and action pins
+        run: node scripts/titanium/check-workflows.mjs
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # package.json has no generic "test" script; this is the one test script
+      # upstream ships. The full vitest suite is added by a later fork plan.
+      - name: Translations test
+        run: npm run test:translations

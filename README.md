@@ -23,6 +23,14 @@ Bulwark Webmail is a self-hosted webmail client for [Stalwart Mail Server](https
   <a href="https://bulwarkmail.org/docs/features/overview"><picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/dark-laptop-phone.webp" /><img src="screenshots/light-laptop-phone.webp" alt="Bulwark inbox on a laptop, with the same message open on a phone" width="100%" /></picture></a>
 </p>
 
+## Titanium Webmail fork
+
+This is Titanium Webmail, a modified version of
+[Bulwark Webmail](https://github.com/bulwarkmail/webmail) forked at release 1.22.1. It is
+not affiliated with or endorsed by the Bulwark Webmail project. Source code of this
+modified version: https://github.com/finedesignz/titanium-webmail (GNU AGPL v3 only, see
+[LICENSE](LICENSE) and [NOTICE](NOTICE)). Our changes are indexed in [TITANIUM.md](TITANIUM.md).
+
 ## Contents
 
 - [Screenshots](#screenshots)

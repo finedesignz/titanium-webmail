@@ -1,3 +1,22 @@
+# Titanium Webmail notice
+
+This repository, finedesignz/titanium-webmail, is a modified version of
+Bulwark Webmail (https://github.com/bulwarkmail/webmail), forked at release
+1.22.1. It is not affiliated with, endorsed by or sponsored by the Bulwark
+Webmail project or its authors.
+
+- Source code of this modified version:
+  https://github.com/finedesignz/titanium-webmail
+- Upstream source: https://github.com/bulwarkmail/webmail
+- License: GNU Affero General Public License, version 3 only (see LICENSE,
+  which is unchanged from upstream, including its additional permission).
+- What was changed and where: see TITANIUM.md (patch index and the list of
+  patched upstream files).
+
+The upstream notice follows unchanged.
+
+---
+
 # Bulwark Webmail fork notice
 
 This repository is distributed under the GNU Affero General Public License,
