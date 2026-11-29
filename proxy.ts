@@ -23,6 +23,7 @@ import { isDesktopBlockedRoute } from "./lib/desktop/blocked-routes";
 import { signedOutStartTarget, START_COOKIE } from "./lib/signed-out-start";
 import { parsePluginFrameLabel, pluginFrameOriginFor, webmailOriginOfPluginHost } from "./lib/plugin-sandbox/frame-origin";
 import { HOST_ORIGIN_HEADER } from "./lib/plugin-sandbox/protocol";
+import { titaniumGate } from "./lib/titanium/gate";
 
 const intlMiddleware = createIntlMiddleware(routing);
 
@@ -270,6 +271,12 @@ export async function proxy(request: NextRequest) {
   // With a shared store, nothing else is served until boot finished.
   const notReady = bootGateResponse(probePath);
   if (notReady) return notReady;
+
+  // Titanium: admin and password routes are denied on every host, and the host
+  // must resolve to a webmail host (login hosts are redirected, anything else
+  // is a neutral 404). lib/titanium/gate.ts.
+  const titaniumResponse = await titaniumGate(request, probePath);
+  if (titaniumResponse) return titaniumResponse;
 
   // Resolve setup state before deciding what to skip. The first call after
   // boot triggers the config load; subsequent calls are in-memory.
