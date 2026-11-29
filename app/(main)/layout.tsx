@@ -16,6 +16,7 @@ import {
 } from "@/lib/admin/domain-branding";
 import { requestBranding } from "@/lib/titanium/branding";
 import { SourceLink } from "@/lib/titanium/source-link";
+import { FirstLoginBanner } from "@/lib/titanium/first-login-banner";
 import { withBasePath } from "@/lib/browser-navigation";
 import { loginBackdropAttributes, loginBackdropCss, resolveLoginBackdrop, type LoginBackdrop } from "@/lib/login-backdrop";
 import { locales, defaultLocale } from "@/i18n/routing";
@@ -365,6 +366,7 @@ export default async function RootLayout({
         <ErrorReportingRoot />
         <IosViewportHeal />
         {children}
+        {!IS_LITE && <FirstLoginBanner />}
         <SourceLink />
       </body>
     </html>

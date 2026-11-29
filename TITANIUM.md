@@ -17,7 +17,9 @@ here so a rebase onto a newer upstream release is mechanical.
 
 | brand | Vendor branding removed from every rendered surface: message catalogs branded at request time (lib/titanium/i18n-brand.ts), layout, manifest, OG image, PWA icon and favicon read the resolver brand only, a Source link on every page at the running commit, an About page, no outgoing X-Mailer or User-Agent, Settings > Security removed, vendor guard in CI. | MP-05-11 |
 
-Later fork plans append one row each (MP-05-15, 18).
+| setup | Device setup: server proxy /api/titanium/setup/* to the control plane's /api/webmail-setup/* (constant allow-list, bearer from the access-token cookie), the /device-setup page (mail settings, Apple profile, app passwords, test email) and a first-login banner. New code in lib/titanium/ and app/api/titanium/. App passwords only; nothing sets, resets or asks for a mailbox password. | MP-05-15 |
+
+Later fork plans append one row each (MP-05-18).
 
 ## Patched upstream files
 
@@ -55,6 +57,25 @@ Later fork plans append one row each (MP-05-15, 18).
 | components/tour/tour-steps.ts | brand | Welcome-mail lookup matches "Welcome to" instead of the upstream product name. |
 | components/ui/dialog-surface.tsx | brand | Pop-out window title falls back to the page title, not the upstream name. |
 | lib/jmap/client.ts | brand | After the message headers are assembled, stripSoftwareHeaders (lib/titanium/mail-headers.ts) removes any X-Mailer or User-Agent property. The composer sets none itself. |
+| proxy.ts | setup | /device-setup is not localized (isDeviceSetupRoute, like /about): the locale middleware skips it. |
+| app/(main)/layout.tsx | setup | One line renders FirstLoginBanner (lib/titanium/first-login-banner.tsx) after the children; nothing when the visitor has no sign-in cookie. |
+
+### Device setup (MP-05-15)
+
+New files: app/api/titanium/setup/[...path]/route.ts (proxy), app/(main)/device-setup/page.tsx,
+lib/titanium/setup-api.ts (allow-list, contract parsers, browser calls), lib/titanium/device-setup.tsx
+(panel and banner), lib/titanium/first-login-banner.tsx, lib/titanium/messages/en.json (panel strings; the
+upstream catalogs are not touched, so the every-locale test does not see them). Tests: setup-proxy.test.ts,
+device-setup.test.tsx.
+
+Proxy: forwards only `info` (GET), `first-login` (GET, POST), `test-email` (GET, POST), `app-passwords` (GET,
+POST), `app-passwords/<uuid>` (DELETE) and `mobileconfig-link` (POST) to
+`<TITANIUM_CONTROL_PLANE_URL>/api/webmail-setup/<path>`; any other path or method is a neutral 404. The target is
+built from the constant list; the id must match the UUID pattern. Bearer = the access token cached in the
+httpOnly `jmap_at` cookie (slot 0; read with decodeCachedAccessToken), `X-Titanium-Host` = the validated request
+host. POSTs must be same-origin (403 otherwise). The browser's Cookie and Authorization headers are never
+forwarded. Request bodies are rebuilt (`{label}`, `{action: "dismiss"}`, none); an error answer keeps only its
+`error` code. The panel renews the token through the upstream `PUT /api/auth/token?slot=0&force=true` after a 401.
 
 ### Message branding (MP-05-11)
 

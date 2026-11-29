@@ -58,3 +58,29 @@ export function stubTitaniumEnv() {
   vi.stubEnv('OAUTH_CLIENT_ID', CLIENT_ID);
   vi.stubEnv('TITANIUM_EDGE_ADDRS', '');
 }
+
+/**
+ * The body of GET /api/webmail-setup/info (the MP-05-17 contract) for the
+ * mailbox x@a.test on the webmail host w.a.test. The proxy test and the panel
+ * test both use it, so they stand for the same answer.
+ */
+export function setupInfoBody(overrides: Record<string, unknown> = {}) {
+  return {
+    address: 'x@a.test',
+    productName: 'Acme Mail',
+    imap: { host: 'mail.a.test', port: 993, socket: 'SSL' },
+    smtp: { host: 'mail.a.test', port: 587, socket: 'STARTTLS' },
+    caldav: 'https://w.a.test/dav/cal',
+    carddav: 'https://w.a.test/dav/card',
+    autoconfig: true,
+    firstLogin: { show: true, testMail: { status: 'none' } },
+    appPasswords: { max: 5 },
+    ...overrides,
+  };
+}
+
+/** The name of the cookie that caches the access token (slot 0) and a value for it that is valid for an hour. */
+export const ACCESS_COOKIE = 'jmap_at';
+export function accessCookieValue(token = 'fixture-access-token', secondsLeft = 3600): string {
+  return `${Math.floor(Date.now() / 1000) + secondsLeft}.${token}`;
+}
