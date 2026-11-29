@@ -34,7 +34,7 @@ Later fork plans append one row each (MP-05-15, 18).
 | proxy.ts | gate | Three lines after the boot gate call titaniumGate (lib/titanium/gate.ts). Health and metrics probes stay before it and answer on any host. |
 | lib/auth/password-sign-in.ts | gate | passwordSignInDisabled() returns true: every upstream route that turns a password or Basic credential into a session refuses it. |
 | package.json | host | Script test:titanium (vitest on lib/titanium/__tests__). |
-| .github/workflows/guard.yml | host | Step "Titanium tests" runs npm run test:titanium. |
+| .github/workflows/guard.yml | host, brand | Step "Titanium tests" runs npm run test:titanium; step "Vendor guard" runs scripts/titanium/vendor-guard.mjs (MP-05-11). |
 | i18n/request.ts | brand | One call after the plain-language overlay: messages branded with the request's brand (brandRequestMessages). Locale files are untouched. |
 | i18n/catalog.ts | brand | loadCatalog (server layouts) returns the branded catalog; the unbranded builder is renamed loadUnbrandedCatalog. |
 | components/providers/intl-provider.tsx | brand | Catalogs the browser loads itself (language switch, rest of a first-screen catalog) are branded with the product name from the page's application-name meta tag. |
