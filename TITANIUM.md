@@ -15,7 +15,9 @@ here so a rebase onto a newer upstream release is mechanical.
 | sso | Per-host SSO against our issuer: redirect_uri built from the validated host, no authorize override, discovery cached 5 min, nonce, host binding and id_token validation (RS256 via node:crypto, no new dependency). | MP-05-07 |
 | gate | Proxy gate: upstream admin, setup, impersonate and password sign-in routes answer a neutral 404 on every host; login-kind hosts are redirected to the control plane; unknown hosts, resolver outages and unknown kinds answer a neutral 404. Password sign-in is always disabled. | MP-05-07 |
 
-Later fork plans append one row each (MP-05-11, 15, 18).
+| brand | Vendor branding removed from every rendered surface: message catalogs branded at request time (lib/titanium/i18n-brand.ts), layout, manifest, OG image, PWA icon and favicon read the resolver brand only, a Source link on every page at the running commit, an About page, no outgoing X-Mailer or User-Agent, Settings > Security removed, vendor guard in CI. | MP-05-11 |
+
+Later fork plans append one row each (MP-05-15, 18).
 
 ## Patched upstream files
 
@@ -33,6 +35,27 @@ Later fork plans append one row each (MP-05-11, 15, 18).
 | lib/auth/password-sign-in.ts | gate | passwordSignInDisabled() returns true: every upstream route that turns a password or Basic credential into a session refuses it. |
 | package.json | host | Script test:titanium (vitest on lib/titanium/__tests__). |
 | .github/workflows/guard.yml | host | Step "Titanium tests" runs npm run test:titanium. |
+| i18n/request.ts | brand | One call after the plain-language overlay: messages branded with the request's brand (brandRequestMessages). Locale files are untouched. |
+| i18n/catalog.ts | brand | loadCatalog (server layouts) returns the branded catalog; the unbranded builder is renamed loadUnbrandedCatalog. |
+| components/providers/intl-provider.tsx | brand | Catalogs the browser loads itself (language switch, rest of a first-screen catalog) are branded with the product name from the page's application-name meta tag. |
+| lib/product-name.ts | brand | productName() returns the brand name or the neutral "Webmail"; it no longer falls back to the upstream product name. |
+| app/(main)/layout.tsx | brand | Title, favicon, palette, theme colour and login backdrop come from the resolver brand only (no admin/env branding chain, no built-in favicon); renders the Source link in the body. |
+| app/manifest.ts | brand | Name, short name, colours and icons from the resolver brand; no built-in icons or screenshots. |
+
+### Message branding (MP-05-11)
+
+Shipped locales (counted from the tree): 33
+
+Locale files are never edited. At request time lib/titanium/i18n-brand.ts replaces the upstream product
+name (also "<name> Mail" and "<name> Webmail") with the brand's productName and the mail server's name with
+"the mail server" (English) or the productName (every other language). ICU placeholders and plural forms are
+untouched; a productName with ICU syntax is quoted. A test runs every shipped locale (common.json and plain.json,
+alone and over English) through it and fails if a vendor word survives.
+
+Message keys removed from every locale (they name a vendor after replacement or describe an upstream-only edition):
+
+- `settings.security.not_available` (links to the upstream docs site; Settings > Security is not offered)
+- `settings.notifications.push.status_lite` (describes the upstream static edition)
 
 ### Routes denied on every host (gate)
 
