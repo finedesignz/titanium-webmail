@@ -33,6 +33,13 @@ export function sourceCodeHref(env: Env = process.env): string {
   return /^[0-9a-f]{7,40}$/i.test(commit) ? `${base}/tree/${commit.toLowerCase()}` : base;
 }
 
+/** A file of the running source (LICENSE, NOTICE) at the running commit; main while GIT_COMMIT is not a commit hash. */
+export function sourceFileHref(file: string, env: Env = process.env): string {
+  const commit = (env.GIT_COMMIT ?? '').trim();
+  const ref = /^[0-9a-f]{7,40}$/i.test(commit) ? commit.toLowerCase() : 'main';
+  return `${baseUrl(env)}/blob/${ref}/${file}`;
+}
+
 /** The "Source" link. Server component: no client code, no state. */
 export function SourceLink() {
   return (

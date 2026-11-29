@@ -59,6 +59,7 @@ import { authenticationResultsOnReceipt, isImportedMessage, parseAuthenticationR
 import { IS_LITE_STALWART } from "@/lib/lite";
 import { toStorageQuota, type JMAPQuota, type StorageQuota } from "@/lib/quota";
 import { messagePriorityHeaders, type MessagePriority } from "@/lib/message-priority";
+import { stripSoftwareHeaders } from "@/lib/titanium/mail-headers";
 import { customHeaderProperties, withLabelHeaders } from "@/lib/outgoing/custom-headers";
 import { outgoingKeywordMap } from "@/lib/outgoing/outgoing-keywords";
 import { draftLabelProperty } from "@/lib/classification/labels";
@@ -5954,6 +5955,8 @@ export class JMAPClient implements IJMAPClient {
 
     Object.assign(emailCreate, messagePriorityHeaders(options?.priority));
     Object.assign(emailCreate, withLabelHeaders(customHeaderProperties(options?.headers), options?.labelHeaders));
+    // Titanium: no X-Mailer or User-Agent naming the client, whoever supplied it.
+    stripSoftwareHeaders(emailCreate);
 
     // Images the HTML shows by cid: go into a multipart/related beside it,
     // or recipients don't see them (#1451).

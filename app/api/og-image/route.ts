@@ -1,13 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import sharp from 'sharp';
-import { configManager } from '@/lib/admin/config-manager';
 import { fetchBrandingAsset } from '@/lib/admin/branding-asset';
 import { renderCache } from '@/lib/admin/render-cache';
-import {
-  matchDomainBranding,
-  parseDomainBranding,
-  pickRequestHost,
-} from '@/lib/admin/domain-branding';
+import { brandAssetUrl, requestBranding } from '@/lib/titanium/branding';
+import { neutralNotFound } from '@/lib/titanium/not-found';
 
 /**
  * Link-preview (OpenGraph / Twitter card) image.
@@ -32,10 +28,6 @@ const OG_HEIGHT = 630;
 // card at some aspect ratios, so keep the artwork well inside a safe area.
 const CONTENT_WIDTH = Math.round(OG_WIDTH * 0.66);
 const CONTENT_HEIGHT = Math.round(OG_HEIGHT * 0.55);
-
-// Bundled lettering logos, used when a deployment has no branding configured.
-const DEFAULT_LOGO_ON_LIGHT = '/branding/Bulwark_Logo_with_Lettering_Dark_and_Color.png';
-const DEFAULT_LOGO_ON_DARK = '/branding/Bulwark_Logo_with_Lettering_White_and_Color.png';
 
 type Rgb = { r: number; g: number; b: number };
 
@@ -69,34 +61,26 @@ function isDarkColor({ r, g, b }: Rgb): boolean {
 const cache = renderCache('og-image');
 
 export async function GET(req: NextRequest) {
-  await configManager.ensureLoaded();
+  // Titanium: the brand's logo from the control plane's resolver. A host that
+  // is not a webmail host, or a brand without a logo, has no card: the upstream
+  // artwork is never served.
+  const entry = await requestBranding(req.headers);
+  if (!entry) return neutralNotFound();
 
-  const host = pickRequestHost(req);
-  const domainOverrides = matchDomainBranding(
-    host,
-    parseDomainBranding(configManager.get<unknown>('domainBranding', [])),
-  );
-  const sources = configManager.getAllWithSources();
-  /** Configured value for `key`, ignoring built-in defaults (those are placeholders, not branding). */
-  const configured = (key: keyof typeof domainOverrides): string => {
-    const override = domainOverrides[key];
-    if (typeof override === 'string' && override.length > 0) return override;
-    const entry = sources[key];
-    return entry && entry.source !== 'default' ? ((entry.value as string) ?? '') : '';
-  };
-
-  const background = parseHexColor(configured('pwaBackgroundColor')) ?? WHITE;
+  const background = parseHexColor(entry.pwaBackgroundColor ?? '') ?? WHITE;
   const dark = isDarkColor(background);
 
   // Prefer the app logo for the matching background, then the other logo
-  // variant, then the square app icon / favicon, then the bundled wordmark.
-  const logoUrl =
-    (dark ? configured('appLogoDarkUrl') : configured('appLogoLightUrl')) ||
-    (dark ? configured('appLogoLightUrl') : configured('appLogoDarkUrl')) ||
-    (dark ? configured('loginLogoDarkUrl') : configured('loginLogoLightUrl')) ||
-    configured('pwaIconUrl') ||
-    configured('faviconUrl') ||
-    (dark ? DEFAULT_LOGO_ON_DARK : DEFAULT_LOGO_ON_LIGHT);
+  // variant, then the square app icon / favicon.
+  const logoPath =
+    (dark ? entry.appLogoDarkUrl : entry.appLogoLightUrl) ||
+    (dark ? entry.appLogoLightUrl : entry.appLogoDarkUrl) ||
+    (dark ? entry.loginLogoDarkUrl : entry.loginLogoLightUrl) ||
+    entry.pwaIconUrl ||
+    entry.faviconUrl ||
+    '';
+  if (!logoPath) return neutralNotFound();
+  const logoUrl = brandAssetUrl(req.headers, logoPath);
 
   const pngHeaders = {
     'Content-Type': 'image/png',

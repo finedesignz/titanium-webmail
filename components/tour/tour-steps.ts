@@ -122,7 +122,7 @@ export const BASE_TOUR_STEPS: TourStep[] = [
       const items = emailList.querySelectorAll('.cursor-pointer');
       let target: HTMLElement | null = null;
       for (const item of items) {
-        if (item.textContent?.includes("Welcome to Bulwark Mail")) {
+        if (item.textContent?.includes("Welcome to")) {
           target = item as HTMLElement;
           break;
         }

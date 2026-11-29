@@ -12,6 +12,8 @@ import { Button } from '@/components/ui/button';
 const COLLAPSED_THEME_COUNT = 3;
 import { toast } from '@/stores/toast-store';
 import { usePolicyStore } from '@/stores/policy-store';
+import { useConfig } from '@/hooks/use-config';
+import { productName } from '@/lib/product-name';
 
 /**
  * The theme gallery. On its own it is a section; `embedded` draws only the
@@ -20,6 +22,7 @@ import { usePolicyStore } from '@/stores/policy-store';
  */
 export function ThemesSettings({ embedded }: { embedded?: boolean } = {}) {
   const t = useTranslations('settings.themes');
+  const brandName = productName(useConfig().appName);
   const { installedThemes, activeThemeId, activateTheme } = useThemeStore();
   const { isThemeDisabled, getThemePolicy, getForcedThemeId, isThemeForceEnabled } = usePolicyStore();
   const themePolicy = getThemePolicy();
@@ -115,7 +118,7 @@ export function ThemesSettings({ embedded }: { embedded?: boolean } = {}) {
               <ThemeCard
                 key="default"
                 name={t('default_name')}
-                author="Bulwark"
+                author={brandName}
                 isDefaultTheme
                 variants={['light', 'dark']}
                 isDark={isDark}

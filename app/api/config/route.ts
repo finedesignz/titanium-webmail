@@ -6,6 +6,7 @@ import { getOauthResource } from '@/lib/oauth/tokens';
 import { httpOrMailtoOrEmpty, httpUrlOrEmpty } from '@/lib/config-validation';
 import { pickRequestHost, type BrandingOverrideKey } from '@/lib/admin/domain-branding';
 import { neutralNotFound } from '@/lib/titanium/not-found';
+import { sourceCodeHref } from '@/lib/titanium/source-link';
 import { resolveWebmailBranding } from '@/lib/titanium/resolver';
 import { TITANIUM_SCOPES, oidcEnv } from '@/lib/titanium/oidc';
 import { isNoThirdPartyTrafficOn } from '@/lib/admin/third-party-mode';
@@ -105,7 +106,8 @@ export async function GET(request: NextRequest) {
       autoSsoEnabled: configManager.get<boolean>('autoSsoEnabled', false),
       embeddedMode: !!allowedFrameAncestors && allowedFrameAncestors !== "'none'",
       parentOrigin: configManager.get<string>('parentOrigin', ''),
-      sourceCodeUrl: httpUrlOrEmpty(configManager.get<string>('sourceCodeUrl', '')),
+      // AGPL s13: the source of exactly what runs (SOURCE_CODE_URL at GIT_COMMIT).
+      sourceCodeUrl: sourceCodeHref(),
       // Accessibility and help links, per domain like the legal links.
       accessibilityStatementUrl: httpUrlOrEmpty(branded('accessibilityStatementUrl')),
       accessibilityFeedbackUrl: httpOrMailtoOrEmpty(branded('accessibilityFeedbackUrl')),

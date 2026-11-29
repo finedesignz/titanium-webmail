@@ -41,6 +41,20 @@ Later fork plans append one row each (MP-05-15, 18).
 | lib/product-name.ts | brand | productName() returns the brand name or the neutral "Webmail"; it no longer falls back to the upstream product name. |
 | app/(main)/layout.tsx | brand | Title, favicon, palette, theme colour and login backdrop come from the resolver brand only (no admin/env branding chain, no built-in favicon); renders the Source link in the body. |
 | app/manifest.ts | brand | Name, short name, colours and icons from the resolver brand; no built-in icons or screenshots. |
+| app/api/og-image/route.ts | brand | Card drawn from the resolver brand's logo (a path is fetched from the brand host); 404 without a logo or on a host that is not a webmail host. The built-in wordmark defaults are gone. |
+| app/api/pwa-icon/[size]/route.ts | brand | Icon drawn from the resolver brand's logo; 404 without a logo or on a host that is not a webmail host. The built-in icon defaults are gone. |
+| app/api/config/route.ts | brand | sourceCodeUrl is lib/titanium/source-link.tsx sourceCodeHref() (SOURCE_CODE_URL at GIT_COMMIT), never empty. |
+| proxy.ts | brand | /about is not localized (isAboutRoute, like /open-link): the locale middleware skips it. |
+| lib/titanium/gate.ts | brand | /settings/security added to DENIED_PATH_PREFIXES (neutral 404 on every host, with or without a locale). |
+| components/settings/settings-app.tsx | brand | Settings > Security removed: no navigation entry, no render of the upstream page (account-security-settings.tsx stays in the tree, unreachable). |
+| components/settings/about-data-settings.tsx | brand | About card: brand name and logo only (no built-in mark), always the exact-source link, never the upstream repository link. |
+| components/settings/files-settings.tsx | brand | Sample thumbnail is the brand logo, no built-in logo. |
+| components/settings/themes-settings.tsx | brand | Default theme author is the brand name. |
+| components/settings/spam-siege-game.tsx | brand | Decoy sender "Mail Support" instead of one named after the upstream product. |
+| components/email/email-viewer.tsx | brand | Demo-mode welcome card no longer draws the upstream logo (demo mode is forced off in this fork). |
+| components/tour/tour-steps.ts | brand | Welcome-mail lookup matches "Welcome to" instead of the upstream product name. |
+| components/ui/dialog-surface.tsx | brand | Pop-out window title falls back to the page title, not the upstream name. |
+| lib/jmap/client.ts | brand | After the message headers are assembled, stripSoftwareHeaders (lib/titanium/mail-headers.ts) removes any X-Mailer or User-Agent property. The composer sets none itself. |
 
 ### Message branding (MP-05-11)
 
@@ -57,6 +71,21 @@ Message keys removed from every locale (they name a vendor after replacement or 
 - `settings.security.not_available` (links to the upstream docs site; Settings > Security is not offered)
 - `settings.notifications.push.status_lite` (describes the upstream static edition)
 
+Known residuals (not rendered text, left as upstream): static files under public/ (upstream icons, screenshots,
+branding art) stay in the tree but no page, manifest or route references them; storage keys, DOM events, CSS
+class names, service-worker cache names and response header names that carry the upstream name; User-Agent
+strings of outgoing server-side fetches (calendar import, translation, BIMI, image proxy); log lines and the
+dev-only mock server. The vendor guard covers rendered sources (see Vendor guard below); a live check of sent
+mail headers is MP-05-19.
+
+### Vendor guard (MP-05-11)
+
+`node scripts/titanium/vendor-guard.mjs` runs in guard.yml. It scans components, pages, the manifest and the
+brand image routes for a vendor word in code or text (comments, imports and lowercase identifiers are ignored),
+and fails with file:line. Allowed files: app/(main)/about/page.tsx, lib/titanium/i18n-brand.ts, and the
+unreachable upstream Security page component. It also fails when the settings navigation lists a Security entry
+again. Locale JSON is covered by the every-locale test in lib/titanium/__tests__/branding.test.ts.
+
 ### Routes denied on every host (gate)
 
 Taken from the upstream 1.22.1 route tree; the list lives in `DENIED_PATH_PREFIXES` (lib/titanium/gate.ts),
@@ -68,10 +97,11 @@ matched on the decoded path, case-insensitively, with or without a locale segmen
 - `/api/auth/impersonate` and `/api/auth/impersonate/return`
 - `/api/auth/verify` (the login form's credential pre-check) and `/api/auth/totp-token-exchange`
   (password + TOTP for tokens): the password sign-in route and the API the login form posts to.
+- `/settings/security` (Settings > Security, MP-05-11)
 
 Not covered by the gate (the proxy matcher skips them; each needs a session or its own token):
 `/api/webdav`, `/api/plugin-proxy` and `/api/wopi/files/<id>/contents`. The edge deny list is MP-05-14.
-Upstream settings pages for account security are hidden by MP-05-11.
+Upstream account-security settings are hidden by MP-05-11 (`/settings/security` above).
 
 ### Upstream tests invalidated by the patches (not run by the guard)
 
@@ -100,6 +130,8 @@ Fork environment variables, names only (values are set in the deployment, never 
 | OAUTH_CLIENT_ID | lib/titanium/oidc.ts, /api/config | The public client id registered at that issuer. |
 | TITANIUM_EDGE_ADDRS | lib/titanium/host.ts | Comma separated peer addresses whose X-Forwarded-Host is trusted. Unset: Host header only. |
 | JMAP_SERVER_URL, SESSION_SECRET | upstream | Still required by the upstream token exchange and sealed cookies. |
+| SOURCE_CODE_URL | lib/titanium/source-link.tsx | Base URL of the published source (https only, default https://github.com/finedesignz/titanium-webmail). Link = SOURCE_CODE_URL/tree/GIT_COMMIT on every page, /about and /api/config. |
+| GIT_COMMIT | lib/titanium/source-link.tsx | Commit hash of the running build (7 to 40 hex). The Dockerfile already exports it as ENV; unset or not a hash gives the link to SOURCE_CODE_URL alone. Set by image.yml (MP-05-18) as a build arg. |
 
 Resolver contract (MP-05-06): GET <TITANIUM_CONTROL_PLANE_URL>/api/brand/resolve?host=<normalized host>
 with Authorization Bearer; 200 {brand: {productName, supportEmail, legalFooter, accentDark, accentLight,
