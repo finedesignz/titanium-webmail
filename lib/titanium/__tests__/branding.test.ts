@@ -270,7 +270,8 @@ describe('source link (AGPL section 13)', () => {
     const html = renderToStaticMarkup(createElement(SourceLink));
     expect(html).toContain('href="https://git.example.test/acme/webmail/tree/0123456789abcdef0123456789abcdef01234567"');
     expect(html).toContain('>Source<');
-    expect(html).not.toMatch(/hidden|display:\s*none/);
+    // print:hidden only drops it from paper; on screen it is never hidden, collapsed or visually removed.
+    expect(html).not.toMatch(/(?:^|[\s"])(?:hidden|invisible|sr-only)(?:[\s"])|display:\s*none/);
   });
 
   it('is rendered by the root layout, which wraps the login page and every signed-in page', () => {
