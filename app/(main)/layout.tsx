@@ -365,8 +365,8 @@ export default async function RootLayout({
         <FaviconBadge />
         <ErrorReportingRoot />
         <IosViewportHeal />
-        {children}
         {!IS_LITE && <FirstLoginBanner />}
+        {children}
         <SourceLink />
       </body>
     </html>
