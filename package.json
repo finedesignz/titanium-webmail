@@ -36,6 +36,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test:translations": "vitest run --no-isolate lib/__tests__/translations.test.ts",
+    "test:titanium": "vitest run --reporter=verbose lib/titanium/__tests__",
     "test:integration": "bash integration/run-tests.sh",
     "prepare": "husky",
     "typecheck": "next typegen && tsc --noEmit"

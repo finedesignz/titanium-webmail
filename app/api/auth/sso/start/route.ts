@@ -3,17 +3,17 @@ import { cookies } from 'next/headers';
 import { logger } from '@/lib/logger';
 import { encryptPayload } from '@/lib/auth/crypto';
 import { generateCodeVerifierServer, generateCodeChallengeServer, generateStateServer } from '@/lib/oauth/pkce-server';
-import { getRequiredConfig, getDiscoveryValidator } from '@/lib/oauth/token-exchange';
-import { discoverOAuth } from '@/lib/oauth/discovery';
-import { signInIssuerRule } from '@/lib/oauth/sign-in-servers';
 import { loggableError } from '@/lib/oauth/answer-summary';
-import { getOauthScopes, refreshTokenCookieName, refreshTokenServerCookieName } from '@/lib/oauth/tokens';
+import { getOauthResource, refreshTokenCookieName, refreshTokenServerCookieName } from '@/lib/oauth/tokens';
 import { refreshTokenServer } from '@/lib/oauth/slot-renewal';
-import { withProviderDataScopes } from '@/lib/oauth/scopes';
 import { MAX_ACCOUNT_SLOTS } from '@/lib/account-utils';
 import { getCookieOptions } from '@/lib/oauth/cookie-config';
 import { hasSessionSecret } from '@/lib/auth/session-secret';
-import { configManager } from '@/lib/admin/config-manager';
+import { randomBytes } from 'node:crypto';
+import { requestHost } from '@/lib/titanium/host';
+import { neutralNotFound } from '@/lib/titanium/not-found';
+import { resolveHost } from '@/lib/titanium/resolver';
+import { CALLBACK_PATH, TITANIUM_SCOPES, getDiscovery, oidcEnv } from '@/lib/titanium/oidc';
 import { rejectCrossOriginRequest } from '@/lib/security/same-origin';
 import { rejectNonJsonBody } from '@/app/api/auth/json-request';
 import { desktopHandoffTarget, isMobileCodeChallenge, mobileHandoffTarget } from '@/lib/auth/mobile-handoff';
@@ -27,19 +27,6 @@ const SSO_PENDING_MAX_AGE = 300; // 5 minutes
 // complete route would be coerced into returning tokens to whatever
 // caller-controlled URL the attacker chose.
 
-/**
- * A re-auth mints the grant a paired phone keeps using. Providers such as
- * Keycloak tie ordinary refresh tokens to the browser's login session, so
- * signing out on the desktop (RP-initiated logout) would sign the phone out
- * too; an `offline_access` token outlives that session. Only asked for when
- * the provider advertises it, as an unknown scope can fail the request.
- */
-function reauthScopes(scopes: string, isReauth: boolean, supported: string[] | undefined): string {
-  if (!isReauth || !supported?.includes('offline_access')) return scopes;
-  const list = scopes.split(/\s+/).filter(Boolean);
-  return list.includes('offline_access') ? scopes : [...list, 'offline_access'].join(' ');
-}
-
 export async function POST(request: NextRequest) {
   // CSRF gate (GHSA-qvr9-m8cq-7wvg): cookies written here are SameSite=Lax,
   // so a cross-site top-level POST would otherwise reach this handler.
@@ -52,8 +39,21 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'SESSION_SECRET is required for SSO' }, { status: 500 });
     }
 
+    // Titanium: the redirect_uri is derived from the validated request host and
+    // is never taken from the request; only a resolver-confirmed webmail host
+    // may start a sign-in.
+    const host = requestHost(request.headers);
+    const resolution = host ? await resolveHost(host) : null;
+    if (!host || resolution?.status !== 'ok' || resolution.value.kind !== 'webmail') {
+      return neutralNotFound();
+    }
+    const redirect_uri = `https://${host}${CALLBACK_PATH}`;
+    const oidc = oidcEnv();
+    if (!oidc) {
+      return NextResponse.json({ error: 'OAuth misconfigured' }, { status: 500 });
+    }
+
     const {
-      redirect_uri,
       locale,
       server_id: bodyServerId,
       mobile_redirect_uri: rawMobileRedirectUri,
@@ -69,10 +69,6 @@ export async function POST(request: NextRequest) {
     // IdP login (prompt=login) and the /reauth/sso/complete handler sets the
     // short-lived pairing re-auth proof instead of logging the user in again.
     const isReauth = rawPurpose === 'reauth';
-
-    if (!redirect_uri || typeof redirect_uri !== 'string') {
-      return NextResponse.json({ error: 'Missing redirect_uri' }, { status: 400 });
-    }
 
     const mobileRedirectUri =
       typeof rawMobileRedirectUri === 'string' && rawMobileRedirectUri
@@ -126,24 +122,11 @@ export async function POST(request: NextRequest) {
       serverId = bound.serverId;
     }
 
-    // Validate redirect_uri origin matches the request origin to prevent open redirects
-    const requestOrigin = request.headers.get('origin') || request.nextUrl.origin;
-    try {
-      const redirectOrigin = new URL(redirect_uri).origin;
-      if (redirectOrigin !== requestOrigin) {
-        logger.warn('SSO start: redirect_uri origin mismatch', { redirectOrigin, requestOrigin });
-        return NextResponse.json({ error: 'Invalid redirect_uri' }, { status: 400 });
-      }
-    } catch {
-      return NextResponse.json({ error: 'Invalid redirect_uri' }, { status: 400 });
-    }
+    const clientId = oidc.clientId;
+    const resource = getOauthResource() || undefined;
+    const metadata = await getDiscovery();
 
-    const { clientId, discoveryUrl, resource } = getRequiredConfig(serverId);
-    // Only metadata whose issuer passes the sign-in rule (signInIssuerRule):
-    // /complete checks the callback's `iss` against it.
-    const metadata = await discoverOAuth(discoveryUrl, { validateEndpoint: getDiscoveryValidator(discoveryUrl), issuerRule: signInIssuerRule() });
-
-    if (!metadata?.authorization_endpoint) {
+    if (!metadata) {
       return NextResponse.json({ error: 'OAuth discovery failed' }, { status: 502 });
     }
 
@@ -151,6 +134,8 @@ export async function POST(request: NextRequest) {
     const codeVerifier = generateCodeVerifierServer();
     const codeChallenge = generateCodeChallengeServer(codeVerifier);
     const state = generateStateServer();
+    // Bound to this sign-in: /complete requires the id_token to carry it.
+    const nonce = randomBytes(24).toString('base64url');
 
     // Encrypt and store in httpOnly cookie. server_id is captured here so the
     // /complete handler reaches the same OAuth endpoint we used to authorize.
@@ -161,11 +146,15 @@ export async function POST(request: NextRequest) {
       state,
       code_verifier: codeVerifier,
       redirect_uri,
+      nonce,
+      // The host the sign-in started on: /complete refuses a callback on another.
+      host,
       created_at: Date.now(),
       ...(serverId ? { server_id: serverId } : {}),
-      // Who must answer (RFC 9207): /complete refuses a code from another issuer.
-      ...(typeof metadata.issuer === 'string' && metadata.issuer ? { issuer: metadata.issuer } : {}),
-      ...(metadata.authorization_response_iss_parameter_supported ? { iss_required: true } : {}),
+      // Who must answer (RFC 9207): /complete refuses a code from another issuer,
+      // or from none; our provider always names itself.
+      issuer: metadata.issuer,
+      iss_required: true,
       ...(mobileRedirectUri ? { mobile_redirect_uri: mobileRedirectUri } : {}),
       ...(mobileState ? { mobile_state: mobileState } : {}),
       ...(mobileCodeChallenge ? { mobile_code_challenge: mobileCodeChallenge } : {}),
@@ -183,18 +172,15 @@ export async function POST(request: NextRequest) {
       maxAge: SSO_PENDING_MAX_AGE,
     });
 
-    // Build authorize URL. OAUTH_AUTHORIZE_URL, when set, overrides only the
-    // user-facing authorize endpoint (e.g. a per-brand login host). Discovery,
-    // token exchange and refresh keep using the canonical discovered endpoints.
-    const authorizeOverride =
-      configManager.get<string>('oauthAuthorizeUrl', '') || process.env.OAUTH_AUTHORIZE_URL;
-    const authUrl = new URL(authorizeOverride?.trim() || metadata.authorization_endpoint);
+    // Build the authorize URL from the discovered endpoint. Titanium: no
+    // authorize override (OAUTH_AUTHORIZE_URL / oauthAuthorizeUrl) is read.
+    const authUrl = new URL(metadata.authorization_endpoint);
     authUrl.searchParams.set('response_type', 'code');
     authUrl.searchParams.set('client_id', clientId);
     authUrl.searchParams.set('redirect_uri', redirect_uri);
-    const scopes = withProviderDataScopes(getOauthScopes(), metadata.scopes_supported, Boolean(resource));
-    authUrl.searchParams.set('scope', reauthScopes(scopes, isReauth, metadata.scopes_supported));
+    authUrl.searchParams.set('scope', TITANIUM_SCOPES);
     authUrl.searchParams.set('state', state);
+    authUrl.searchParams.set('nonce', nonce);
     authUrl.searchParams.set('code_challenge', codeChallenge);
     authUrl.searchParams.set('code_challenge_method', 'S256');
     // RFC 8707: ask for a token for the configured API (#1461).

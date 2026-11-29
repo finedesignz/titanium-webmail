@@ -1,5 +1,3 @@
-import { configManager } from '@/lib/admin/config-manager';
-
 /**
  * Whether this deployment takes passwords at all. With OAUTH_ONLY (and no
  * password fallback link) the identity provider is the only way in, so every
@@ -8,9 +6,9 @@ import { configManager } from '@/lib/admin/config-manager';
  * configManager.ensureLoaded().
  */
 export function passwordSignInDisabled(): boolean {
-  return configManager.get<boolean>('oauthEnabled', false)
-    && configManager.get<boolean>('oauthOnly', false)
-    && !configManager.get<boolean>('oauthPasswordFallbackEnabled', false);
+  // Titanium: no mailbox password exists, so the identity provider is always
+  // the only way in, whatever the admin settings say.
+  return true;
 }
 
 /** Whether an Authorization header carries a password (HTTP Basic). */
