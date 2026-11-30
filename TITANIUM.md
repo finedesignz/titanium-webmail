@@ -146,14 +146,15 @@ The plan that adds the full suite must patch or drop that assertion and record i
 
 ### Known findings (MP-05-18)
 
-- Vendor words in the built static output. The first image smoke run (run 46327026468) found a vendor name in
-  70 of the 449 files under .next/static: the unbranded locale catalogs that are bundled into chunks (about 83
-  occurrences per chunk; they are branded at request time, in the browser by IntlProvider, see "Message
-  branding") and the admin page chunk (the route answers 404 on every host, the static file is still served).
-  The login HTML and the public tree are clean. smoke.sh gates the login HTML and the public tree and only
-  records the .next/static numbers (the "SMOKE record static_vendor_words" line). Closing this needs an app
-  change (brand catalogs at build time or serve them from an API; drop the admin chunk from the image), not
-  a change to the smoke test.
+- Vendor words in the built static output. The image smoke run (run 46327766814) found a vendor name in 106 of the
+  362 files under .next/static (the unbranded locale catalogs bundled into chunks, about 83 occurrences per
+  chunk, branded at request time in the browser by IntlProvider, see "Message branding"; and the admin page
+  chunk: the route answers 404 on every host, the static file is still served) and in 2 of the 87 files under
+  public: sw.js (comments, plus a user-visible fallback notification title and body that name the upstream
+  product) and plugin-sandbox-assets/runtime-*.js (built at image time, 2 occurrences). The login HTML is clean.
+  smoke.sh gates the login HTML and only records the two tree counts ("SMOKE record ..." lines). Closing this
+  needs app changes (brand catalogs at build time or serve them from an API; drop the admin chunk from the
+  image; patch sw.js and the sandbox runtime), not a change to the smoke test.
 
 ## Env
 
