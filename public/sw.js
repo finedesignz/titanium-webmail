@@ -184,12 +184,12 @@ async function cachedDocument(url) {
 }
 
 /**
- * The cache of the build that answered (the X-Bulwark-Build header): after a
+ * The cache of the build that answered (the X-Build header): after a
  * deploy the old worker still fetches the new build's pages and chunks, which
  * belong in the new build's cache, not in its own.
  */
 function shellCacheFor(response) {
-  const build = response.headers.get("x-bulwark-build") || "";
+  const build = response.headers.get("x-build") || "";
   return /^[\w.-]{1,80}$/.test(build) ? SHELL_CACHE_PREFIX + build : SHELL_CACHE;
 }
 

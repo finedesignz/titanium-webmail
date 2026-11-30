@@ -290,7 +290,7 @@ describe('proxy.fetch', () => {
 
   it('tells the plugin when the proxy itself refused', async () => {
     apiFetch.mockResolvedValue(new Response('{"error":"Too many requests","code":"rate_limited"}', {
-      status: 429, headers: { 'content-type': 'application/json', 'x-bulwark-proxy-error': 'rate_limited' },
+      status: 429, headers: { 'content-type': 'application/json', 'x-proxy-error': 'rate_limited' },
     }));
 
     const res = await dispatchApiCall(proxied, 'proxy.fetch', ['cloud', 'https://cloud.example.org/x', {}]);

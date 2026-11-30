@@ -204,7 +204,7 @@ export async function proxyFetch(plugin: InstalledPlugin, args: unknown[], sink:
     }
 
     const result: ProxyResult = { status: res.status, ok: res.ok, headers: headersOf(res) };
-    const proxyRefused = !!res.headers.get('x-bulwark-proxy-error');
+    const proxyRefused = !!res.headers.get('x-proxy-error');
 
     if (responseType === 'stream' && sink && res.body && res.ok) {
       streaming = true;
@@ -229,7 +229,7 @@ export async function proxyFetch(plugin: InstalledPlugin, args: unknown[], sink:
 
     const bytes = await readCapped(res, MAX_PROXY_BUFFERED_BYTES);
     if (proxyRefused) {
-      result.proxyError = res.headers.get('x-bulwark-proxy-error') ?? 'refused';
+      result.proxyError = res.headers.get('x-proxy-error') ?? 'refused';
       try {
         result.body = (JSON.parse(new TextDecoder().decode(bytes)) as { error?: string }).error ?? '';
       } catch {
