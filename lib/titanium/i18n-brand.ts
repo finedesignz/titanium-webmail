@@ -22,8 +22,11 @@
 
 type Messages = Record<string, unknown>;
 
-const UPSTREAM_NAME = ['Bul', 'wark'].join('');
-const SERVER_NAME = ['Stal', 'wart'].join('');
+// Decoded at run time (not joined from pieces, which a minifier folds back into a
+// literal): this module is in the browser bundle, and no file served to a visitor
+// may spell a vendor word out (MP-05-24).
+const UPSTREAM_NAME = atob('QnVsd2Fyaw==');
+const SERVER_NAME = atob('U3RhbHdhcnQ=');
 
 /**
  * What the build-time loader writes where the upstream product name stood

@@ -60,8 +60,8 @@ RUN rm -rf "app/api/dev-jmap" && \
     node scripts/build-pst-worker.mjs && \
     node scripts/build-store-worker.mjs && \
     node scripts/build-plugin-sandbox.mjs && \
-    node scripts/titanium/neutralize-public.mjs public && \
     NODE_OPTIONS="--max-old-space-size=$BUILD_HEAP_MB $NODE_OPTIONS" npx next build --webpack && \
+    node scripts/titanium/neutralize-static.mjs scripts/titanium/static-allowlist.txt public=public .next/static=.next/static && \
     node scripts/standalone-guard.mjs
 
 # webpack has no debug IDs of its own, so sentry-cli adds them to the

@@ -1,13 +1,23 @@
 # Vendor words allowed in the static output of the image (MP-05-24).
 #
-# scripts/titanium/static-vendor-scan.mjs searches every text file under public/ and
-# .next/static of the built image; smoke.sh fails the build for a word that is not
-# listed here. One line per exception, three parts separated by " | ":
+# The image build rewrites every vendor word in public/ and .next/static to a neutral
+# word (scripts/titanium/neutralize-static.mjs), except what is listed here, and
+# scripts/titanium/static-vendor-scan.mjs, run by smoke.sh on the finished image,
+# fails the build for any word that is neither rewritten nor listed. One line per
+# exception, three parts separated by " | ":
 #
-#   <path glob> | <matched text> | <why no end user can see it>
+#   <path glob> | <text> | <why no end user can see it>
 #
 # The path is relative to /app (public/sw.js, .next/static/chunks/*.js); * stands for
-# any characters except /, ** for any characters. The matched text is exactly what
-# the scan prints (for instance the name itself). Keep this list as short as you
-# can justify. The source link, NOTICE and About attribution (AGPL) are server
-# rendered pages and are not in these trees, so nothing is listed for them.
+# any characters except /, ** for any characters. <text> is a literal piece of the file
+# that holds a vendor word: only the vendor words inside an occurrence of that text are
+# kept, never a word elsewhere in the file. Keep this list as short as you can justify.
+# The source link, NOTICE and About attribution (AGPL) are server rendered pages and are
+# not in these trees, so nothing is listed for them.
+#
+# These words are compared with data that the mail server or the app's own API sends
+# in exactly this form; rewriting them would break the code that reads that data. They
+# are never displayed.
+.next/static/** | Stalwart Calendar | Pattern for the name the mail server gives a new account's default calendar; matched against server data, never shown.
+.next/static/** | Stalwart Address Book | Pattern for the name the mail server gives a new account's default address book; matched against server data, never shown.
+.next/static/** | X-Bulwark-Policy- | Names of the HTTP headers the app's own API sends the policy scope and domains in (POLICY_SCOPE_HEADER, POLICY_DOMAINS_HEADER); read by the browser from the API response, never shown.
