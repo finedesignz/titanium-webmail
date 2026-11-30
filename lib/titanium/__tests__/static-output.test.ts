@@ -97,7 +97,7 @@ describe('neutralize-static: the words a visitor can read in the static files', 
   it('is run by the Dockerfile after next build, with the allow-list, and the build context carries what it needs', () => {
     const dockerfile = fs.readFileSync(path.join(ROOT, 'Dockerfile'), 'utf-8');
     const build = dockerfile.indexOf('npx next build');
-    const step = dockerfile.indexOf('node scripts/titanium/neutralize-static.mjs scripts/titanium/static-allowlist.txt public=public .next/static=.next/static');
+    const step = dockerfile.indexOf('node scripts/titanium/neutralize-static.mjs scripts/titanium/static-allowlist.txt public=public public=.next/standalone/public .next/static=.next/static');
     expect(build).toBeGreaterThan(-1);
     expect(step).toBeGreaterThan(build);
     expect(step).toBeLessThan(dockerfile.indexOf('node scripts/standalone-guard.mjs'));

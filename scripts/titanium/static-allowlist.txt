@@ -15,9 +15,11 @@
 # The source link, NOTICE and About attribution (AGPL) are server rendered pages and are
 # not in these trees, so nothing is listed for them.
 #
-# These words are compared with data that the mail server or the app's own API sends
-# in exactly this form; rewriting them would break the code that reads that data. They
-# are never displayed.
+# These words are compared with, or written into, data that the mail server or the app's
+# own API keeps in exactly this form; rewriting them would break the code that reads that
+# data. None is page text.
 .next/static/** | Stalwart Calendar | Pattern for the name the mail server gives a new account's default calendar; matched against server data, never shown.
 .next/static/** | Stalwart Address Book | Pattern for the name the mail server gives a new account's default address book; matched against server data, never shown.
-.next/static/** | X-Bulwark-Policy- | Names of the HTTP headers the app's own API sends the policy scope and domains in (POLICY_SCOPE_HEADER, POLICY_DOMAINS_HEADER); read by the browser from the API response, never shown.
+.next/static/** | X-Bulwark- | Names of the HTTP and message headers the app reads from or sends to its own API and stores in the user's mailbox (policy scope and domains, classification label, team notes, login grant, plugin proxy); the same name is in the server code and in stored messages, so it cannot change; a header name, never page text.
+.next/static/** | Stalwart SMTP | Pattern for the "by <host> (<server name> SMTP)" part of the Received header that the mail server writes; matched against message headers, never shown.
+.next/static/** | managed outside Bulwark | Marker line written into the user's own Sieve script and parsed back out of it; the same text is stored on the mail server, so it cannot change; visible only inside that script's raw text.

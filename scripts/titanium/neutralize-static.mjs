@@ -3,6 +3,10 @@
 //
 //   node scripts/titanium/neutralize-static.mjs <allow-list> <label>=<dir> [<label>=<dir> ...]
 //
+// A label may come twice (public=public and public=.next/standalone/public, the copy of
+// public/ files that the standalone server output carries and the image copies over
+// public/); a <dir> that does not exist is skipped.
+//
 // Runs inside the image build (Dockerfile), after `next build`, on public/ and
 // .next/static (labels `public` and `.next/static`, the paths the allow-list
 // sees). Every vendor word in a text file becomes a neutral word, except the
@@ -25,7 +29,7 @@
 //
 // No dependencies. The vendor words are assembled at runtime so no tracked
 // file of the fork spells them out.
-import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { allowedRanges, coveredBy, isBinary, parseAllowList, VENDOR_RE } from './static-vendor-scan.mjs';
@@ -128,8 +132,14 @@ function main(argv) {
   for (const spec of trees) {
     const at = spec.indexOf('=');
     const label = spec.slice(0, at);
-    const { rewritten, removed, replaced } = neutralizeTree(label, spec.slice(at + 1), allow);
-    console.log(`neutralize-static ${label}: ${rewritten.length} file(s) rewritten, ${removed.length} file(s) removed`);
+    const dir = spec.slice(at + 1);
+    // The standalone server output carries its own copy of the files its routes read from public/.
+    if (!existsSync(dir)) {
+      console.log(`neutralize-static ${label}: ${dir} does not exist, skipped`);
+      continue;
+    }
+    const { rewritten, removed, replaced } = neutralizeTree(label, dir, allow);
+    console.log(`neutralize-static ${label} (${dir}): ${rewritten.length} file(s) rewritten, ${removed.length} file(s) removed`);
     for (const file of removed) console.log(`  removed ${file}`);
     const contexts = [...replaced].sort((a, b) => b[1] - a[1]);
     for (const [context, count] of contexts.slice(0, 400)) console.log(`  replaced x${count}: ...${context}...`);
