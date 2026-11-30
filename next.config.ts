@@ -89,8 +89,7 @@ const sourceMaps = process.env.BULWARK_SOURCE_MAPS === "1";
 const nextConfig: NextConfig = {
   output: isLite ? "export" : "standalone",
   productionBrowserSourceMaps: sourceMaps,
-  // No `X-Powered-By: Next.js`; headers() below sends
-  // `X-Powered-By: bulwarkmail.org` instead, without a version.
+  // Titanium (MP-05-24): no X-Powered-By at all, from Next.js or from headers() below.
   poweredByHeader: false,
   generateBuildId: async () => buildId,
   // Keep proxy rewrites on the origin the server listens on. Next renames a
@@ -140,14 +139,11 @@ const nextConfig: NextConfig = {
         async headers() {
           return [
             {
-              // Lets people see a site runs Bulwark. No version, so it tells
-              // a scanner nothing about which fixes are missing.
               source: "/:path*",
               headers: [
-                { key: "X-Powered-By", value: "bulwarkmail.org" },
                 // Which build answered (#523): the service worker files a page
                 // or a chunk under that build, not under its own.
-                { key: "X-Bulwark-Build", value: buildId },
+                { key: "X-Build", value: buildId },
               ],
             },
             {

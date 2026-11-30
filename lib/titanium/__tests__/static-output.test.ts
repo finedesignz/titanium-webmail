@@ -220,3 +220,20 @@ describe('admin and setup pages are not built (MP-05-24)', () => {
     expect(DeniedLayout({ children: 'child' })).toBe('child');
   });
 });
+
+describe('response headers name no vendor (MP-05-24)', () => {
+  it('sends no X-Powered-By, names the build header neutrally, and the smoke test checks the headers of the login page, an API answer and a chunk', () => {
+    const config = fs.readFileSync(path.join(ROOT, 'next.config.ts'), 'utf-8');
+    expect(config).toContain('poweredByHeader: false');
+    expect(config.toLowerCase()).not.toContain('"x-powered-by"');
+    expect(config).toContain('{ key: "X-Build", value: buildId }');
+    const smoke = fs.readFileSync(path.join(ROOT, 'scripts/titanium/smoke.sh'), 'utf-8');
+    expect(smoke).toContain('response_headers_clean');
+    for (const target of ['/login', '/api/config', 'chunk_path']) expect(smoke).toContain(target);
+  });
+
+  it('keeps the service worker reading the build header under its new name', () => {
+    const sw = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf-8');
+    expect(sw).toContain('response.headers.get("x-build")');
+  });
+});

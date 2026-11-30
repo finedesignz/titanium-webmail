@@ -70,6 +70,7 @@ Later fork plans append one row each.
 | next.config.ts | static | Inside the existing webpack hook, not in a Lite build: a rule that runs scripts/titanium/brand-catalog-loader.cjs on locales/*/common.json and plain.json, and two NormalModuleReplacementPlugin entries that swap the page.tsx and layout.tsx files under app/(main)/admin and app/(main)/setup for lib/titanium/denied-page.tsx and denied-layout.tsx. |
 | Dockerfile | static | One step in the builder RUN, after `next build`: scripts/titanium/neutralize-static.mjs on public, .next/standalone/public (the standalone output carries its own copy of the files its routes read, and the runner copies it over public/) and .next/static. |
 | .dockerignore | static | The four scripts/titanium files the build needs are let into the build context. |
+| next.config.ts, public/sw.js, app/api/bimi/route.ts, app/api/favicon/route.ts, app/api/plugin-proxy/route.ts, lib/plugin-sandbox/proxy-client.ts, lib/__tests__ (the tests that read those names) | static | Response header names without a vendor word: X-Powered-By removed, X-Bulwark-Build now X-Build, the sender-icon and plugin-proxy headers renamed (see "Response headers"). |
 | lib/titanium/i18n-brand.ts | static | PRODUCT_TOKEN and SERVER_TOKEN: the tokens the loader writes are replaced by the brand like the vendor words; the vendor words themselves are decoded at run time (a minifier folds a joined literal back into a word in the browser bundle). |
 
 ### Device setup (MP-05-15)
@@ -195,8 +196,15 @@ Residuals, by design: (a) a brand without a logo gets a missing image where upst
 `/branding/<name>_*` URLs now point at files that are not shipped); (b) the push relay and telemetry host defaults in
 the chunks now name webmail.invalid (no default traffic to the upstream hosts; NO_THIRD_PARTY_TRAFFIC already keeps the
 server from calling them); (c) lowercase identifiers (storage keys, CSS classes, keyword names) and `.next/standalone`
-server code are not served as static files and are not scanned; (d) the response header `X-Powered-By` and the build
-id header still carry the upstream name (next.config.ts headers(), not a static file).
+server code are not served as static files and are not scanned.
+
+Response headers (MP-05-24 follow-up): no header the server sends names a vendor. `X-Powered-By` is gone (neither Next.js
+nor headers() sends it); the build header is `X-Build` (public/sw.js reads `x-build`); the sender-icon routes answer
+`X-Bimi` and `X-Favicon`; the plugin proxy answers `x-proxy-error` (lib/plugin-sandbox/proxy-client.ts reads it). The
+upstream tests that read the old names are updated with them. smoke.sh fetches the login page, `/api/config` and one
+static chunk from the built image and fails when any header name or value holds a vendor word in any case; there is no
+allow-list for headers. The request headers the browser sends to the app's own API (`X-<upstream>-Method`, `-Capture`,
+`-Policy-*`, `-Login-Grant`, `-Label`, `-Note-*`) are not response headers and stay (allow-list above).
 
 ## Env
 

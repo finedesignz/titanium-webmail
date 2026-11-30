@@ -17,7 +17,8 @@
 # 404; the login page renders the stub brand and the exact-source link at the
 # commit; SSO start reaches the stub issuer; no vendor word in the login HTML, in
 # public/ or in .next/static (except what scripts/titanium/static-allowlist.txt
-# lists); no outbound target other than the stubs and the app itself.
+# lists); no vendor word in the response headers of the login page, an API answer and a
+# static chunk (no allow-list); no outbound target other than the stubs and the app itself.
 # Exit 0 only when every check passed.
 set -uo pipefail
 
@@ -227,6 +228,31 @@ for tree_label in public .next/static; do
   name="$(printf '%s' "$tree_label" | tr -c 'a-z' '_' | sed 's/^_*//; s/_*$//')_vendor_words"
   check "$name" "$ok" "${line:-no scan result (exit ${scan_rc})}"
 done
+
+# 6b. response headers (MP-05-24): no header name or value of the login page, an API answer
+# and a static asset names a vendor. The words are the scan's, matched in any case (a header
+# name arrives in whatever case the server wrote it). There is no allow-list for headers.
+chunk_path="$(grep -oE '/_next/static/[^"]+\.js' "$WORK/login.html" | head -1)"
+header_hits=""
+header_names=""
+for target in "/login" "/api/config" "$chunk_path"; do
+  [ -n "$target" ] || continue
+  curl -sS --max-time 30 -L -o /dev/null -D "$WORK/headers.txt" "${CURL_RESOLVE[@]}" "http://${HOST_OK}:${APP_PORT}${target}" 2>/dev/null || true
+  tr -d '\r' <"$WORK/headers.txt" >"$WORK/headers.clean"
+  names="$(grep -E '^[A-Za-z0-9-]+:' "$WORK/headers.clean" | cut -d: -f1 | sort -u | tr '\n' ' ')"
+  echo "SMOKE headers ${target}: $(grep -cE '^[A-Za-z0-9-]+:' "$WORK/headers.clean") header line(s): ${names}"
+  header_names="${header_names}${names}"
+  found="$(grep -iE "${U}|${S}" "$WORK/headers.clean" | cut -c1-200 || true)"
+  [ -z "$found" ] || header_hits="${header_hits}${target}: ${found}"$'\n'
+done
+if [ -n "$header_hits" ]; then
+  check response_headers_clean 0 "a response header names a vendor"
+  printf '%s' "$header_hits"
+elif [ -n "$header_names" ]; then
+  check response_headers_clean 1 "no vendor word in any header name or value of the login page, /api/config and a static chunk"
+else
+  check response_headers_clean 0 "no response headers were read"
+fi
 
 # 7. egress: only the stubs and the app itself may be a target
 LOG="$WORK/egress/egress.log"

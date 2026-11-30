@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
       // Marked as the proxy's own refusal, like its other errors, so a
       // plugin can tell it from the service answering 403.
       const refused = thirdPartyRefusal('The plugin proxy');
-      refused.headers.set('x-bulwark-proxy-error', 'no-third-party-traffic');
+      refused.headers.set('x-proxy-error', 'no-third-party-traffic');
       return refused;
     }
   }
@@ -97,7 +97,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof ProxyError) {
       // Marks the proxy's own refusals, so the plugin can tell them from the
       // upstream server's errors.
-      const headers: Record<string, string> = { 'cache-control': 'no-store', 'x-bulwark-proxy-error': error.code };
+      const headers: Record<string, string> = { 'cache-control': 'no-store', 'x-proxy-error': error.code };
       const retryAfter = (error as ProxyError & { retryAfter?: number }).retryAfter;
       if (retryAfter) headers['retry-after'] = String(retryAfter);
       return NextResponse.json({ error: error.message, code: error.code }, { status: error.status, headers });
