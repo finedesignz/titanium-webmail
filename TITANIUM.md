@@ -196,7 +196,11 @@ fails closed: neutral 404, never a default brand.
   sigstore/cosign-installer 881c63bd87e38389154debd8331404ce7ca8a3ab (v4.1.4).
 - Base image: node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 (builder and runner).
 - Image: ghcr.io/finedesignz/titanium-webmail, tags `<upstream version>-tw.<run number>` and `sha-<12 hex>`, one digest.
-  The first published digest, its tags and run are recorded by the next fork PR (MP-05-18 task 2).
-- Branch protection on main: required check `guard` (GitHub Actions app), strict, admins included,
-  no force push, no deletion.
+  First publish (main commit 6c57023772e84b4deafc6e6d1477fbb2f51e7bc5, run
+  https://github.com/finedesignz/titanium-webmail/actions/runs/46329783336): digest
+  sha256:8033f7431821b769438a59ec7ad0381f29668fa0725a5a51cb8ab0258c9de9fb, tags 1.22.1-tw.<run number> and
+  sha-6c57023772e8; package public, signed (cosign keyless), build provenance attested. Every push to main
+  publishes again, so the current digest is the TW_DIGEST line of the latest image.yml run on main.
+- Branch protection on main (since MP-05-18): required checks `guard` and `build-and-smoke` (GitHub Actions app),
+  strict, admins included, no force push, no deletion.
 - main commit after the base merge: recorded by the next fork PR.
