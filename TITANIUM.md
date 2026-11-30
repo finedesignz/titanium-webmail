@@ -19,7 +19,9 @@ here so a rebase onto a newer upstream release is mechanical.
 
 | setup | Device setup: server proxy /api/titanium/setup/* to the control plane's /api/webmail-setup/* (constant allow-list, bearer from the access-token cookie), the /device-setup page (mail settings, Apple profile, app passwords, test email) and a first-login banner. New code in lib/titanium/ and app/api/titanium/. App passwords only; nothing sets, resets or asks for a mailbox password. | MP-05-15 |
 
-Later fork plans append one row each (MP-05-18).
+| image | Public image pipeline: image.yml builds the Dockerfile on a GitHub-hosted runner, scripts/titanium/smoke.sh runs the built image against stub resolver and issuer servers (health, denied routes, brand, source link, vendor words in the login HTML and the static output, egress log), and a push to main publishes ghcr.io/finedesignz/titanium-webmail, attests build provenance and signs it keyless. Dockerfile: runner stage carries GIT_COMMIT and SOURCE_CODE_URL (ARG and ENV), OCI source and revision labels, and the no-third-party-traffic switches. | MP-05-18 |
+
+Later fork plans append one row each.
 
 ## Patched upstream files
 
@@ -59,6 +61,9 @@ Later fork plans append one row each (MP-05-18).
 | lib/jmap/client.ts | brand | After the message headers are assembled, stripSoftwareHeaders (lib/titanium/mail-headers.ts) removes any X-Mailer or User-Agent property. The composer sets none itself. |
 | proxy.ts | setup | /device-setup is not localized (isDeviceSetupRoute, like /about): the locale middleware skips it. |
 | app/(main)/layout.tsx | setup | One line renders FirstLoginBanner (lib/titanium/first-login-banner.tsx) after the children; nothing when the visitor has no sign-in cookie. |
+| Dockerfile | image | Builder and runner stages take ARG and ENV for GIT_COMMIT and SOURCE_CODE_URL (the runner had neither); runner labels: title, source, url and revision are the fork's, vendor label removed; ENV NO_THIRD_PARTY_TRAFFIC=true, BULWARK_UPDATE_CHECK=off, BULWARK_TELEMETRY=off. Base image digest unchanged (checked present in the registry). |
+| .github/workflows/image.yml | image | New (allow-listed since MP-05-04): jobs build-and-smoke (pull request and push) and publish (push to main). |
+| scripts/titanium/smoke.sh, scripts/titanium/egress-log.cjs | image | New: the image smoke test and the outbound-connection recorder it preloads with NODE_OPTIONS. |
 
 ### Device setup (MP-05-15)
 
@@ -139,6 +144,18 @@ Known consequence: lib/__tests__/standalone-guard.test.ts reads .github/workflow
 (line 256) and fails once the full vitest suite runs. The guard job runs only `npm run test:translations`.
 The plan that adds the full suite must patch or drop that assertion and record it here.
 
+### Known findings (MP-05-18)
+
+- Vendor words in the built static output. The image smoke run (run 46327766814) found a vendor name in 106 of the
+  362 files under .next/static (the unbranded locale catalogs bundled into chunks, about 83 occurrences per
+  chunk, branded at request time in the browser by IntlProvider, see "Message branding"; and the admin page
+  chunk: the route answers 404 on every host, the static file is still served) and in 2 of the 87 files under
+  public: sw.js (comments, plus a user-visible fallback notification title and body that name the upstream
+  product) and plugin-sandbox-assets/runtime-*.js (built at image time, 2 occurrences). The login HTML is clean.
+  smoke.sh gates the login HTML and only records the two tree counts ("SMOKE record ..." lines). Closing this
+  needs app changes (brand catalogs at build time or serve them from an API; drop the admin chunk from the
+  image; patch sw.js and the sandbox runtime), not a change to the smoke test.
+
 ## Env
 
 Fork environment variables, names only (values are set in the deployment, never committed).
@@ -153,6 +170,8 @@ Fork environment variables, names only (values are set in the deployment, never 
 | JMAP_SERVER_URL, SESSION_SECRET | upstream | Still required by the upstream token exchange and sealed cookies. |
 | SOURCE_CODE_URL | lib/titanium/source-link.tsx | Base URL of the published source (https only, default https://github.com/finedesignz/titanium-webmail). Link = SOURCE_CODE_URL/tree/GIT_COMMIT on every page, /about and /api/config. |
 | GIT_COMMIT | lib/titanium/source-link.tsx | Commit hash of the running build (7 to 40 hex). The Dockerfile already exports it as ENV; unset or not a hash gives the link to SOURCE_CODE_URL alone. Set by image.yml (MP-05-18) as a build arg. |
+| NO_THIRD_PARTY_TRAFFIC | image (Dockerfile ENV) | `true`: the server makes no third-party calls (version check, telemetry, BIMI and similar). |
+| BULWARK_UPDATE_CHECK, BULWARK_TELEMETRY | image (Dockerfile ENV) | `off`: the two schedulers that also read their own switch. |
 
 Resolver contract (MP-05-06): GET <TITANIUM_CONTROL_PLANE_URL>/api/brand/resolve?host=<normalized host>
 with Authorization Bearer; 200 {brand: {productName, supportEmail, legalFooter, accentDark, accentLight,
@@ -166,8 +185,18 @@ fails closed: neutral 404, never a default brand.
 - Node: 22 (as in the upstream CI; the repo has no .nvmrc or engines field).
 - actions/checkout 3d3c42e5aac5ba805825da76410c181273ba90b1 (v7.0.1).
 - actions/setup-node 949feb2413d6458794dcd2491c4babbbce0c15c1 (v7.1.0).
-- Workflow allow-list: guard.yml, and image.yml once MP-05-18 adds it
-  (scripts/titanium/check-workflows.mjs). Every `uses:` must be pinned to a 40-hex SHA.
+- Workflow allow-list: guard.yml and image.yml (scripts/titanium/check-workflows.mjs). Every `uses:` must be
+  pinned to a 40-hex SHA.
+- image.yml actions: docker/setup-buildx-action f87e5991a6d7451dcb8d9637bfbc97413f497069 (v4.4.1),
+  docker/build-push-action c3c9e263c25d99ce0380d002d59b67737d91b0dc (v7.4.0),
+  docker/login-action 8aa5831fb8d48d8f76594c7ddde61ae58019f550 (v4.8.0),
+  actions/upload-artifact cf430e030ddbb5b0abf93d22962f4752f3646cd9 (v7.0.2),
+  actions/download-artifact 9000827ccba6bdab643e8b6fd33ac0654aef8333 (v8.0.2),
+  actions/attest 1e69f48acb82d1966a394da916b4c1698aa569d6 (v4.2.2),
+  sigstore/cosign-installer 881c63bd87e38389154debd8331404ce7ca8a3ab (v4.1.4).
+- Base image: node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 (builder and runner).
+- Image: ghcr.io/finedesignz/titanium-webmail, tags `<upstream version>-tw.<run number>` and `sha-<12 hex>`, one digest.
+  The first published digest, its tags and run are recorded by the next fork PR (MP-05-18 task 2).
 - Branch protection on main: required check `guard` (GitHub Actions app), strict, admins included,
   no force push, no deletion.
 - main commit after the base merge: recorded by the next fork PR.

@@ -1,5 +1,6 @@
 # Base images by digest, so a build gets the image that was reviewed; the
 # Dependabot docker entry moves the digest when the tag gets a new image.
+# node:26-alpine, multi-arch index digest; the registry answered 200 for it on 2026-11-29 (MP-05-18).
 FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS builder
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -27,6 +28,10 @@ ENV NEXT_PUBLIC_DEFAULT_LOCALE=$NEXT_PUBLIC_DEFAULT_LOCALE
 # `git rev-parse` inside the build can't find it - CI must pass it in.
 ARG GIT_COMMIT=unknown
 ENV GIT_COMMIT=$GIT_COMMIT
+# Titanium: the exact-source link (SOURCE_CODE_URL/tree/GIT_COMMIT) the pages render;
+# image.yml passes both. Redeclared in the runner stage, ARGs do not cross stages.
+ARG SOURCE_CODE_URL=https://github.com/finedesignz/titanium-webmail
+ENV SOURCE_CODE_URL=$SOURCE_CODE_URL
 # Browser source maps for the error tracker: CI passes 1, a plain build makes
 # none (next.config.ts reads it). They never reach the image, see below.
 ARG BULWARK_SOURCE_MAPS=0
@@ -82,16 +87,29 @@ COPY --from=bundle /sourcemaps /
 
 FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS runner
 
-LABEL org.opencontainers.image.title="Bulwark Webmail"
-LABEL org.opencontainers.image.description="Modern webmail client built with Next.js and the JMAP protocol"
-LABEL org.opencontainers.image.source="https://github.com/bulwarkmail/webmail"
-LABEL org.opencontainers.image.url="https://github.com/bulwarkmail/webmail"
+# Titanium: the image's own source and revision (AGPL source offer); the upstream
+# project stays credited in NOTICE and on the About page.
+ARG GIT_COMMIT=unknown
+ARG SOURCE_CODE_URL=https://github.com/finedesignz/titanium-webmail
+LABEL org.opencontainers.image.title="Titanium Webmail"
+LABEL org.opencontainers.image.description="Brand-driven webmail client built with Next.js and the JMAP protocol"
+LABEL org.opencontainers.image.source="$SOURCE_CODE_URL"
+LABEL org.opencontainers.image.url="$SOURCE_CODE_URL"
+LABEL org.opencontainers.image.revision="$GIT_COMMIT"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
-LABEL org.opencontainers.image.vendor="rbm.systems"
 
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
+# Titanium: the pages and /api/config read both at runtime.
+ENV GIT_COMMIT=$GIT_COMMIT
+ENV SOURCE_CODE_URL=$SOURCE_CODE_URL
+# Titanium: no calls to third parties (T-05-67). NO_THIRD_PARTY_TRAFFIC turns off the
+# version check, telemetry and the other outbound features at once; the two
+# explicit switches repeat it for the schedulers that also read their own variable.
+ENV NO_THIRD_PARTY_TRAFFIC=true
+ENV BULWARK_UPDATE_CHECK=off
+ENV BULWARK_TELEMETRY=off
 RUN apk upgrade --no-cache && \
     npm uninstall -g npm && \
     rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npx && \
