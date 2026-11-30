@@ -1,6 +1,7 @@
 // @vitest-environment node
 import fs from 'fs';
 import path from 'path';
+import { createRequire } from 'module';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import sharp from 'sharp';
@@ -45,7 +46,9 @@ vi.mock('@/lib/admin/branding-asset', () => ({
 }));
 
 import {
+  PRODUCT_TOKEN,
   REMOVED_MESSAGE_KEYS,
+  SERVER_TOKEN,
   VENDOR_WORDS,
   brandMessages,
   brandMessagesReport,
@@ -124,6 +127,64 @@ describe('i18n-brand: every shipped locale', () => {
     for (const key of REMOVED_MESSAGE_KEYS) expect(doc).toContain(`\`${key}\``);
     const raw = readJson('en', 'common.json');
     for (const key of REMOVED_MESSAGE_KEYS) expect(valueAt(raw, key), `${key} exists upstream`).toBeDefined();
+  });
+});
+
+describe('brand-catalog-loader: the catalogs the build ships carry tokens, not vendor words (MP-05-24)', () => {
+  const locales = shippedLocales();
+  // The webpack loader is plain CommonJS (it runs inside the build): loaded, not imported.
+  const loader = createRequire(__filename)(path.join(ROOT, 'scripts/titanium/brand-catalog-loader.cjs')) as {
+    (this: object, source: string): string;
+    tokenizeMessages: (messages: Messages) => Messages;
+    PRODUCT_TOKEN: string;
+    SERVER_TOKEN: string;
+    REMOVED_MESSAGE_KEYS: string[];
+  };
+
+  it('agrees with i18n-brand.ts on the two tokens and the removed keys', () => {
+    expect(loader.PRODUCT_TOKEN).toBe(PRODUCT_TOKEN);
+    expect(loader.SERVER_TOKEN).toBe(SERVER_TOKEN);
+    expect(loader.REMOVED_MESSAGE_KEYS).toEqual([...REMOVED_MESSAGE_KEYS]);
+  });
+
+  it('is applied by next.config.ts to the common and plain catalogs of every locale, never to a Lite build', () => {
+    const config = fs.readFileSync(path.join(ROOT, 'next.config.ts'), 'utf-8');
+    expect(config).toContain('scripts/titanium/brand-catalog-loader.cjs');
+    const rule = /test:\s*(\/\[.+\/),/.exec(config);
+    expect(rule, 'the loader rule in next.config.ts').not.toBeNull();
+    const test = new RegExp(rule![1].slice(1, -1));
+    for (const locale of locales) {
+      for (const file of ['common.json', 'plain.json']) expect(test.test(`/app/locales/${locale}/${file}`), `${locale}/${file}`).toBe(true);
+    }
+    expect(test.test('/app/locales/en/other.json')).toBe(false);
+    expect(config).toMatch(/if \(!isLite\) \{\s*config\.module\.rules\.push/);
+  });
+
+  it.each(locales)('%s: the loader output has no vendor word, and branding it gives what branding the raw file gives', (locale) => {
+    for (const file of ['common.json', 'plain.json']) {
+      const raw = readJson(locale, file);
+      const shipped = JSON.parse(loader.call({}, JSON.stringify(raw))) as Messages;
+      expect(findVendorWords(shipped), `${locale}/${file} as shipped`).toEqual([]);
+      for (const key of REMOVED_MESSAGE_KEYS) expect(valueAt(shipped, key), `${key} in ${locale}`).toBeUndefined();
+      for (const name of [NAME, 'Acme {Mail}', "O'Brien <Mail>", 'acme']) {
+        expect(brandMessages(shipped, name, locale), `${locale}/${file} with ${name}`).toEqual(brandMessages(raw, name, locale));
+      }
+    }
+  });
+
+  it('puts a token where the English catalog names the product, and nothing else changes', () => {
+    const shipped = loader.tokenizeMessages(readJson('en', 'common.json'));
+    expect(valueAt(shipped, 'demo_welcome.title')).toBe(`Welcome to ${PRODUCT_TOKEN}`);
+    expect(String(valueAt(shipped, 'settings.advanced.about.title'))).toBe(PRODUCT_TOKEN);
+    expect(valueAt(shipped, 'login.title')).toBe(valueAt(readJson('en', 'common.json'), 'login.title'));
+  });
+
+  it('turns a token into the brand, capitalises the server term at a sentence start and quotes ICU syntax', () => {
+    const out = brandMessages({ a: `${PRODUCT_TOKEN} is up`, b: `${SERVER_TOKEN} is down. ${SERVER_TOKEN} again`, c: `{n} x ${PRODUCT_TOKEN}` }, "O'Brien", 'en') as Messages;
+    expect(out.a).toBe("O'Brien is up");
+    expect(out.b).toBe("The mail server is down. The mail server again");
+    expect(out.c).toBe("{n} x O''Brien");
+    expect(brandMessages({ b: `${SERVER_TOKEN} runs` }, 'Acme', 'de')).toEqual({ b: 'Acme runs' });
   });
 });
 

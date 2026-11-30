@@ -221,6 +221,33 @@ const nextConfig: NextConfig = {
       }));
     }
     if (!isServer && !dev) config.plugins.push(new CompileHintsPlugin(webpack));
+    // Titanium (MP-05-24): the shipped catalogs carry tokens, not vendor words
+    // (scripts/titanium/brand-catalog-loader.cjs; lib/titanium/i18n-brand.ts puts the brand in).
+    if (!isLite) {
+      config.module.rules.push({
+        test: /[\\/]locales[\\/][^\\/]+[\\/](?:common|plain)\.json$/,
+        type: "json",
+        use: [{ loader: join(import.meta.dirname, "scripts/titanium/brand-catalog-loader.cjs") }],
+      });
+      // The admin and setup pages answer a neutral 404 on every host (lib/titanium/gate.ts):
+      // the build swaps their pages and layouts for stubs, so the admin client code (and
+      // the upstream product's name in it) never reaches .next/static.
+      const stub = (file: string) => (resource: { request?: string; createData?: { resource?: string } }) => {
+        const target = join(import.meta.dirname, file);
+        if (resource.createData) resource.createData.resource = target;
+        else resource.request = target;
+      };
+      config.plugins.push(
+        new webpack.NormalModuleReplacementPlugin(
+          /(?:^|[\\/])\(main\)[\\/](?:admin|setup)[\\/](?:.*[\\/])?page\.tsx$/,
+          stub("lib/titanium/denied-page.tsx"),
+        ),
+        new webpack.NormalModuleReplacementPlugin(
+          /(?:^|[\\/])\(main\)[\\/](?:admin|setup)[\\/]layout\.tsx$/,
+          stub("lib/titanium/denied-layout.tsx"),
+        ),
+      );
+    }
     return config;
   },
   turbopack: {

@@ -15,9 +15,9 @@
 # Every check runs even after one fails, so a single CI run shows all findings.
 # Checks: health 200; admin, setup and password routes 404; an unknown host
 # 404; the login page renders the stub brand and the exact-source link at the
-# commit; SSO start reaches the stub issuer; no vendor word in the login HTML
-# (the public and .next/static trees are grepped inside the container and recorded
-# only, see below); no outbound target other than the stubs and the app itself.
+# commit; SSO start reaches the stub issuer; no vendor word in the login HTML, in
+# public/ or in .next/static (except what scripts/titanium/static-allowlist.txt
+# lists); no outbound target other than the stubs and the app itself.
 # Exit 0 only when every check passed.
 set -uo pipefail
 
@@ -201,37 +201,32 @@ hits="$(grep -nwE "$WORD_PAT" "$WORK/login.html" | cut -c1-160; grep -nE "$OTHER
 check login_vendor_words "$([ -z "$hits" ] && echo 1 || echo 0)" "$([ -z "$hits" ] && echo 'none in the login HTML' || echo 'found in the login HTML')"
 [ -z "$hits" ] || printf '%s\n' "$hits" | head -20
 
-# The public and .next/static trees are RECORDED, not gated. First runs (MP-05-18) showed
-# whole-word matches in comments and one user-visible fallback in public/sw.js, a
-# bundled copy in the plugin sandbox runtime, and the unbranded locale catalogs plus the
-# admin page chunk in .next/static (catalogs are branded at request time, MP-05-11). The
-# plan's "none in the static output" cannot hold without upstream source patches or a
-# build-time rewrite, which are app changes; see TITANIUM.md "Known findings". The login
-# HTML above stays gated. The numbers print on every run so a change shows.
-scan_tree() { # tree -> files with a word, matching lines (stdout: "files lines rc")
-  local tree="$1" f1 f2 rc1 rc2
-  f1="$(docker exec "$NAME" grep -rIlwE "$WORD_PAT" "$tree" 2>&1)"; rc1=$?
-  f2="$(docker exec "$NAME" grep -rIlE "$OTHER_PAT" "$tree" 2>&1)"; rc2=$?
-  printf '%s
-%s
-' "$f1" "$f2" | grep -c '^/app/' | tr -d '
-'
-  printf ' %s/%s' "$rc1" "$rc2"
-}
-n_public="$(docker exec "$NAME" sh -c 'find /app/public -type f | wc -l' 2>/dev/null | tr -d ' ')"
-n_static="$(docker exec "$NAME" sh -c 'find /app/.next/static -type f | wc -l' 2>/dev/null | tr -d ' ')"
-read -r pub_files pub_rc <<<"$(scan_tree /app/public)"
-read -r sta_files sta_rc <<<"$(scan_tree /app/.next/static)"
-echo "SMOKE record public_vendor_words: ${pub_files} of ${n_public} files under public carry one (grep exit ${pub_rc}); not gated"
-echo "SMOKE record static_vendor_words: ${sta_files} of ${n_static} files under .next/static carry one (grep exit ${sta_rc}); not gated"
-if [ "$pub_files" != 0 ]; then
-  echo "--- public files with a vendor word ---"
-  docker exec "$NAME" grep -rIowE "$WORD_PAT" /app/public 2>&1 | sort | uniq -c | sort -rn | head -40
+# The static trees a visitor of a brand host can download, `public` and `.next/static`, are
+# copied out of the container and scanned for a vendor word (scripts/titanium/static-vendor-scan.mjs).
+# A word fails the build unless scripts/titanium/static-allowlist.txt lists the file, the word and
+# why no end user can see it (MP-05-24). The scan prints each file that carries one, with a
+# sample, so a failing run shows what to fix.
+mkdir -p "$WORK/tree"
+docker cp "$NAME:/app/public" "$WORK/tree/public" >/dev/null 2>&1 || true
+docker cp "$NAME:/app/.next/static" "$WORK/tree/static" >/dev/null 2>&1 || true
+scan_out="$WORK/static-scan.txt"
+if [ -d "$WORK/tree/public" ] && [ -d "$WORK/tree/static" ]; then
+  node "$HERE/static-vendor-scan.mjs" "$HERE/static-allowlist.txt" "public=$WORK/tree/public" ".next/static=$WORK/tree/static" >"$scan_out" 2>&1
+  scan_rc=$?
+else
+  echo "static scan: the public or .next/static tree could not be copied out of the container" >"$scan_out"
+  scan_rc=2
 fi
-echo "--- static: matches per file, most first (first 12) ---"
-docker exec "$NAME" grep -rIowE "$WORD_PAT" /app/.next/static 2>&1 | sort | uniq -c | sort -rn | head -12
-echo "--- static: distinct matched words ---"
-docker exec "$NAME" grep -rIohwE "$WORD_PAT" /app/.next/static 2>&1 | sort | uniq -c
+cat "$scan_out"
+for tree_label in public .next/static; do
+  line="$(grep -m1 "^STATIC-VENDOR-SCAN ${tree_label}:" "$scan_out" || true)"
+  case "$line" in
+    *": 0 of "*) ok=1 ;;
+    *) ok=0 ;;
+  esac
+  name="$(printf '%s' "$tree_label" | tr -c 'a-z' '_' | sed 's/^_*//; s/_*$//')_vendor_words"
+  check "$name" "$ok" "${line:-no scan result (exit ${scan_rc})}"
+done
 
 # 7. egress: only the stubs and the app itself may be a target
 LOG="$WORK/egress/egress.log"
