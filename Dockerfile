@@ -60,6 +60,7 @@ RUN rm -rf "app/api/dev-jmap" && \
     node scripts/build-pst-worker.mjs && \
     node scripts/build-store-worker.mjs && \
     node scripts/build-plugin-sandbox.mjs && \
+    node scripts/titanium/neutralize-public.mjs public && \
     NODE_OPTIONS="--max-old-space-size=$BUILD_HEAP_MB $NODE_OPTIONS" npx next build --webpack && \
     node scripts/standalone-guard.mjs
 

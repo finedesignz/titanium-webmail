@@ -20,6 +20,9 @@ scripts/
 !scripts/healthcheck.mjs
 !scripts/sourcemaps.mjs
 !scripts/standalone-guard.mjs
+# Titanium (MP-05-24): the catalog loader next.config.ts applies, and the step that neutralizes public/.
+!scripts/titanium/brand-catalog-loader.cjs
+!scripts/titanium/neutralize-public.mjs
 # Built in the image by scripts/build-plugin-sandbox.mjs
 public/plugin-sandbox-assets/
 # Built in the image by scripts/build-store-worker.mjs

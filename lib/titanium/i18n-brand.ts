@@ -11,12 +11,29 @@
  * The vendor words are assembled at runtime so that no tracked file of the
  * fork spells them out and the vendor guard (scripts/titanium/vendor-guard.mjs)
  * is not tripped by its own source.
+ *
+ * What the build ships (MP-05-24): a webpack loader (scripts/titanium/brand-catalog-loader.cjs)
+ * rewrites every bundled catalog so it carries PRODUCT_TOKEN and SERVER_TOKEN
+ * where a vendor word stood, and without REMOVED_MESSAGE_KEYS. The static
+ * output therefore has no vendor word; brandString puts the brand in place of
+ * the tokens (and still replaces a vendor word, for a catalog that did not
+ * come through the loader, such as a unit test's).
  */
 
 type Messages = Record<string, unknown>;
 
 const UPSTREAM_NAME = ['Bul', 'wark'].join('');
 const SERVER_NAME = ['Stal', 'wart'].join('');
+
+/**
+ * What the build-time loader writes where the upstream product name stood
+ * (with a trailing "Mail" or "Webmail") and where the mail server's name
+ * stood. Plain ASCII with no ICU or HTML syntax, so a catalog parser keeps
+ * them as they are. scripts/titanium/brand-catalog-loader.cjs has the same two
+ * values; branding.test.ts fails when they differ.
+ */
+export const PRODUCT_TOKEN = '__TW_PRODUCT__';
+export const SERVER_TOKEN = '__TW_SERVER__';
 
 /** The vendor words, lowercase. */
 export const VENDOR_WORDS: readonly string[] = [UPSTREAM_NAME.toLowerCase(), SERVER_NAME.toLowerCase()];
@@ -27,7 +44,9 @@ export const VENDOR_WORD_RE = new RegExp(VENDOR_WORDS.join('|'), 'i');
 // "<Upstream> Mail" and "<Upstream> Webmail" are the product's full name; the
 // replacement is the brand's whole productName, so the word after is consumed.
 const UPSTREAM_RE = new RegExp(`${UPSTREAM_NAME}(?:\\s+(?:Webmail|Mail)\\b)?`, 'g');
-const SERVER_RE = new RegExp(SERVER_NAME, 'g');
+// The server's name, or the token the loader left for it.
+const SERVER_RE = new RegExp(`${SERVER_NAME}|${SERVER_TOKEN}`, 'g');
+const PRODUCT_TOKEN_RE = new RegExp(PRODUCT_TOKEN, 'g');
 const SENTENCE_START_RE = /(?:^|[.!?]\s+|["“(]\s*)$/;
 
 /**
@@ -62,12 +81,13 @@ function serverTerm(locale: string, name: string): string {
 }
 
 function brandString(value: string, name: string, locale: string): string {
-  if (!VENDOR_WORD_RE.test(value)) return value;
+  if (!VENDOR_WORD_RE.test(value) && !value.includes(PRODUCT_TOKEN) && !value.includes(SERVER_TOKEN)) return value;
   // next-intl only parses a message that has a placeholder or a tag; a plain
   // message is shown as stored, so quoting would show the quote characters.
   const text = /[{<]/.test(value) ? icuSafe(name) : name;
   return value
     .replace(UPSTREAM_RE, () => text)
+    .replace(PRODUCT_TOKEN_RE, () => text)
     .replace(SERVER_RE, (_match, offset: number, whole: string) => {
       const term = serverTerm(locale, text);
       if (!SENTENCE_START_RE.test(whole.slice(0, offset))) return term;
