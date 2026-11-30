@@ -13,6 +13,7 @@
 // NODE_OPTIONS, only the smoke test does.
 'use strict';
 
+const process = require('node:process');
 const fs = require('node:fs');
 const net = require('node:net');
 const dns = require('node:dns');
