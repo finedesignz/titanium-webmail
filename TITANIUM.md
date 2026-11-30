@@ -21,6 +21,8 @@ here so a rebase onto a newer upstream release is mechanical.
 
 | image | Public image pipeline: image.yml builds the Dockerfile on a GitHub-hosted runner, scripts/titanium/smoke.sh runs the built image against stub resolver and issuer servers (health, denied routes, brand, source link, vendor words in the login HTML and the static output, egress log), and a push to main publishes ghcr.io/finedesignz/titanium-webmail, attests build provenance and signs it keyless. Dockerfile: runner stage carries GIT_COMMIT and SOURCE_CODE_URL (ARG and ENV), OCI source and revision labels, and the no-third-party-traffic switches. | MP-05-18 |
 
+| static | Static output carries no vendor word: message catalogs are rewritten while they are bundled (tokens for the vendor words, branded at request time as before), the admin and setup pages are replaced by stubs in the build, the image build rewrites the vendor words left in public/ and .next/static to neutral words (except scripts/titanium/static-allowlist.txt) and removes the upstream logo art, and smoke.sh fails the build when a word is left. | MP-05-24 |
+
 Later fork plans append one row each.
 
 ## Patched upstream files
@@ -64,6 +66,11 @@ Later fork plans append one row each.
 | Dockerfile | image | Builder and runner stages take ARG and ENV for GIT_COMMIT and SOURCE_CODE_URL (the runner had neither); runner labels: title, source, url and revision are the fork's, vendor label removed; ENV NO_THIRD_PARTY_TRAFFIC=true, BULWARK_UPDATE_CHECK=off, BULWARK_TELEMETRY=off. Base image digest unchanged (checked present in the registry). |
 | .github/workflows/image.yml | image | New (allow-listed since MP-05-04): jobs build-and-smoke (pull request and push) and publish (push to main). |
 | scripts/titanium/smoke.sh, scripts/titanium/egress-log.cjs | image | New: the image smoke test and the outbound-connection recorder it preloads with NODE_OPTIONS. |
+| scripts/titanium/smoke.sh | static | The two "SMOKE record" lines are now checks: public/ and .next/static are copied out of the container and scanned (static-vendor-scan.mjs, allow-list static-allowlist.txt). |
+| next.config.ts | static | Inside the existing webpack hook, not in a Lite build: a rule that runs scripts/titanium/brand-catalog-loader.cjs on locales/*/common.json and plain.json, and two NormalModuleReplacementPlugin entries that swap the page.tsx and layout.tsx files under app/(main)/admin and app/(main)/setup for lib/titanium/denied-page.tsx and denied-layout.tsx. |
+| Dockerfile | static | One step in the builder RUN, after `next build`: scripts/titanium/neutralize-static.mjs on public, .next/standalone/public (the standalone output carries its own copy of the files its routes read, and the runner copies it over public/) and .next/static. |
+| .dockerignore | static | The four scripts/titanium files the build needs are let into the build context. |
+| lib/titanium/i18n-brand.ts | static | PRODUCT_TOKEN and SERVER_TOKEN: the tokens the loader writes are replaced by the brand like the vendor words; the vendor words themselves are decoded at run time (a minifier folds a joined literal back into a word in the browser bundle). |
 
 ### Device setup (MP-05-15)
 
@@ -86,7 +93,11 @@ forwarded. Request bodies are rebuilt (`{label}`, `{action: "dismiss"}`, none); 
 
 Shipped locales (counted from the tree): 33
 
-Locale files are never edited. At request time lib/titanium/i18n-brand.ts replaces the upstream product
+Locale files are never edited. Since MP-05-24 the catalogs that are bundled (server and browser) are not the
+raw files: scripts/titanium/brand-catalog-loader.cjs writes `__TW_PRODUCT__` where the upstream product name
+stood (with a trailing "Mail" or "Webmail") and `__TW_SERVER__` where the mail server's name stood, and drops the
+two removed keys below, so .next/static has no vendor word. At request time lib/titanium/i18n-brand.ts replaces the
+tokens (and, for a catalog that did not come through the loader, the vendor words) the same way as before: the upstream product
 name (also "<name> Mail" and "<name> Webmail") with the brand's productName and the mail server's name with
 "the mail server" (English) or the productName (every other language). ICU placeholders and plural forms are
 untouched; a productName with ICU syntax is quoted. A test runs every shipped locale (common.json and plain.json,
@@ -144,17 +155,48 @@ Known consequence: lib/__tests__/standalone-guard.test.ts reads .github/workflow
 (line 256) and fails once the full vitest suite runs. The guard job runs only `npm run test:translations`.
 The plan that adds the full suite must patch or drop that assertion and record it here.
 
-### Known findings (MP-05-18)
+### Static output without vendor words (MP-05-24)
 
-- Vendor words in the built static output. The image smoke run (run 46327766814) found a vendor name in 106 of the
-  362 files under .next/static (the unbranded locale catalogs bundled into chunks, about 83 occurrences per
-  chunk, branded at request time in the browser by IntlProvider, see "Message branding"; and the admin page
-  chunk: the route answers 404 on every host, the static file is still served) and in 2 of the 87 files under
-  public: sw.js (comments, plus a user-visible fallback notification title and body that name the upstream
-  product) and plugin-sandbox-assets/runtime-*.js (built at image time, 2 occurrences). The login HTML is clean.
-  smoke.sh gates the login HTML and only records the two tree counts ("SMOKE record ..." lines). Closing this
-  needs app changes (brand catalogs at build time or serve them from an API; drop the admin chunk from the
-  image; patch sw.js and the sandbox runtime), not a change to the smoke test.
+BRAND-07: no file a visitor of a brand host can download names the upstream webmail or the mail server. Four
+mechanisms, all build-time, none edits an upstream source file except the three lines of config named above:
+
+1. Message catalogs: scripts/titanium/brand-catalog-loader.cjs (webpack rule in next.config.ts), see "Message
+   branding". branding.test.ts runs every shipped locale through the loader and compares the result with branding
+   the raw file.
+2. Admin and setup pages: next.config.ts swaps their page.tsx and layout.tsx files for lib/titanium/denied-page.tsx
+   (a framework 404) and denied-layout.tsx, so the admin client code never reaches .next/static. Both areas already
+   answer 404 on every host (gate).
+3. Everything else, in the image build: scripts/titanium/neutralize-static.mjs rewrites each vendor word in text files
+   under public/ and .next/static: the product name (with "Mail" or "Webmail") becomes "Mail", the server's name becomes
+   "the mail server", `<name>_` in a logo file name becomes `Mail_`, the upstream site becomes webmail.invalid and the
+   repository address webmail.invalid/source; files under public/ whose name has a vendor word (the upstream logo art in
+   public/branding) are removed. It prints every distinct rewritten text with 30 characters around it, so the build
+   log shows what changed. This covers the service worker (comments, the fallback notification title and body), the
+   plugin sandbox runtime, and upstream code strings in the chunks (phishing-report text, iCal and vCard PRODID, the
+   document title fallback, theme descriptions, plugin messages, the push relay and telemetry host defaults).
+4. The gate: smoke.sh copies public/ and .next/static out of the built image and runs scripts/titanium/static-vendor-scan.mjs
+   (the same word list as the vendor guard plus `<name>_` and the upstream site and repository addresses; file names
+   count). Any word that is neither rewritten nor on scripts/titanium/static-allowlist.txt fails the build at the "Smoke
+   test" step and the log lists file, word and a sample.
+
+Allow-list (scripts/titanium/static-allowlist.txt): one line per exception, `<path glob> | <text> | <reason>`; only the
+vendor words inside an occurrence of <text> are kept. Today: the default calendar and address book names the mail
+server gives an account (matched, never shown), the `X-<upstream>-` header names (policy scope and domains,
+classification label, team notes, login grant, plugin proxy: names in server code and in stored messages), the
+`(<server> SMTP)` Received-header pattern, and the Sieve script marker line. The source link, NOTICE and About
+attribution (AGPL) are server rendered pages and are not in the static trees, so nothing is listed for them.
+
+After an upstream sync: run nothing locally; the PR's build-and-smoke run is the proof. A new upstream string with a vendor
+word is rewritten by step 3. If it is a name the code compares with outside data (look for the text in the "replaced"
+lines of the build log: a regular expression, a header or property name, a stored marker), add an allow-list line for that
+exact text; a new locale needs nothing (the loader covers every locales/<code>/common.json and plain.json).
+
+Residuals, by design: (a) a brand without a logo gets a missing image where upstream showed its own logo (the default
+`/branding/<name>_*` URLs now point at files that are not shipped); (b) the push relay and telemetry host defaults in
+the chunks now name webmail.invalid (no default traffic to the upstream hosts; NO_THIRD_PARTY_TRAFFIC already keeps the
+server from calling them); (c) lowercase identifiers (storage keys, CSS classes, keyword names) and `.next/standalone`
+server code are not served as static files and are not scanned; (d) the response header `X-Powered-By` and the build
+id header still carry the upstream name (next.config.ts headers(), not a static file).
 
 ## Env
 
