@@ -144,6 +144,17 @@ Known consequence: lib/__tests__/standalone-guard.test.ts reads .github/workflow
 (line 256) and fails once the full vitest suite runs. The guard job runs only `npm run test:translations`.
 The plan that adds the full suite must patch or drop that assertion and record it here.
 
+### Known findings (MP-05-18)
+
+- Vendor words in the built static output. The first image smoke run (run 46327026468) found a vendor name in
+  70 of the 449 files under .next/static: the unbranded locale catalogs that are bundled into chunks (about 83
+  occurrences per chunk; they are branded at request time, in the browser by IntlProvider, see "Message
+  branding") and the admin page chunk (the route answers 404 on every host, the static file is still served).
+  The login HTML and the public tree are clean. smoke.sh gates the login HTML and the public tree and only
+  records the .next/static numbers (the "SMOKE record static_vendor_words" line). Closing this needs an app
+  change (brand catalogs at build time or serve them from an API; drop the admin chunk from the image), not
+  a change to the smoke test.
+
 ## Env
 
 Fork environment variables, names only (values are set in the deployment, never committed).

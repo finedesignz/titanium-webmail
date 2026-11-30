@@ -4,7 +4,7 @@
 // line per distinct target to the file named by EGRESS_LOG:
 //
 //   connect <host>:<port>     a socket the process opened (fetch, http, https and tls all end here)
-//   lookup <host>             a DNS lookup of a name (an IP literal is not looked up)
+//   lookup <host>             a DNS lookup of a name (IP literals, e.g. a listen on 0.0.0.0, are not names and are skipped)
 //
 // scripts/titanium/smoke.sh reads the file after the run and fails when a
 // target is not one of its stub servers. Nothing here changes behaviour: every
@@ -51,7 +51,7 @@ if (file) {
   const origLookup = dns.lookup;
   dns.lookup = function lookup(hostname, ...rest) {
     try {
-      if (typeof hostname === 'string' && hostname) note(`lookup ${hostname}`);
+      if (typeof hostname === 'string' && hostname && !net.isIP(hostname)) note(`lookup ${hostname}`);
     } catch {
       // ignore
     }
@@ -62,7 +62,7 @@ if (file) {
     const origPromiseLookup = dns.promises.lookup;
     dns.promises.lookup = function lookup(hostname, ...rest) {
       try {
-        if (typeof hostname === 'string' && hostname) note(`lookup ${hostname}`);
+        if (typeof hostname === 'string' && hostname && !net.isIP(hostname)) note(`lookup ${hostname}`);
       } catch {
         // ignore
       }
