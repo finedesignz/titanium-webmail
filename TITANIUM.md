@@ -158,7 +158,7 @@ The plan that adds the full suite must patch or drop that assertion and record i
 ### Static output without vendor words (MP-05-24)
 
 BRAND-07: no file a visitor of a brand host can download names the upstream webmail or the mail server. Four
-mechanisms, all build-time, none edits an upstream source file except the three lines of config named above:
+mechanisms, all build-time; no upstream source file is edited, only next.config.ts, the Dockerfile and .dockerignore get the hooks listed above:
 
 1. Message catalogs: scripts/titanium/brand-catalog-loader.cjs (webpack rule in next.config.ts), see "Message
    branding". branding.test.ts runs every shipped locale through the loader and compares the result with branding
