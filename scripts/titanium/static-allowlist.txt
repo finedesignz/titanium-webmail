@@ -1,0 +1,13 @@
+# Vendor words allowed in the static output of the image (MP-05-24).
+#
+# scripts/titanium/static-vendor-scan.mjs searches every text file under public/ and
+# .next/static of the built image; smoke.sh fails the build for a word that is not
+# listed here. One line per exception, three parts separated by " | ":
+#
+#   <path glob> | <matched text> | <why no end user can see it>
+#
+# The path is relative to /app (public/sw.js, .next/static/chunks/*.js); * stands for
+# any characters except /, ** for any characters. The matched text is exactly what
+# the scan prints (for instance the name itself). Keep this list as short as you
+# can justify. The source link, NOTICE and About attribution (AGPL) are server
+# rendered pages and are not in these trees, so nothing is listed for them.
